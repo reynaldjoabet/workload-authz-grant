@@ -1,0 +1,164 @@
+package wag.server.registration
+
+import cats.Applicative
+import cats.effect.{Async, Clock, Ref}
+import cats.syntax.all.*
+import com.nimbusds.jose.jwk.JWKSet
+import io.circe.parser.parse as parseJson
+import java.net.URI
+import java.time.Instant
+import org.http4s.client.Client
+import org.http4s.headers.Accept
+import org.http4s.{MediaType, Method, Request, Uri}
+import scala.concurrent.duration.*
+
+import wag.model.*
+/** Finds the verification keys of a registered WIP (section 6.1).
+  *
+  * Keys only ever come from the registration. Nothing in an assertion (jku, jwk, x5u) is used to
+  * locate or supply a key (RFC 8725 sections 3.8 and 3.10).
+  */
+trait WipKeyResolver[F[_]] {
+
+  /** The registration's current keys, cached where they are fetched. */
+  def keysFor(reg: WipRegistration): F[Either[String, JWKSet]]
+
+  /** Fetch again, e.g. because no key matched the assertion's `kid` after a rotation. May
+    * return the cached set if it was fetched very recently.
+    */
+  def refresh(reg: WipRegistration): F[Either[String, JWKSet]]
+}
+
+object WipKeyResolver {
+
+  /** Supports only [[KeySource.Jwks]], for tests and setups with hand-entered keys. */
+  def static[F[_]: Applicative]: WipKeyResolver[F] = new WipKeyResolver[F] {
+    def keysFor(reg: WipRegistration): F[Either[String, JWKSet]] = reg.keys match {
+      case KeySource.Jwks(set) => set.asRight[String].pure[F]
+      case other               => s"${reg.id}: key source $other needs an HTTP resolver".asLeft[JWKSet].pure[F]
+    }
+    def refresh(reg: WipRegistration): F[Either[String, JWKSet]] = keysFor(reg)
+  }
+
+  /** Fetches JWK Set URLs and issuer metadata over HTTPS, with a cache.
+    *
+    * @param ttl
+    *   how long fetched keys are used before fetching again
+    * @param minRefreshInterval
+    *   [[WipKeyResolver.refresh]] does not fetch more often than this, so unknown `kid`s cannot
+    *   make the AS hammer the WIP
+    */
+  def http[F[_]: Async](
+      client: Client[F],
+      ttl: FiniteDuration = 10.minutes,
+      minRefreshInterval: FiniteDuration = 30.seconds,
+      maxBodyBytes: Int = 512 * 1024
+  ): F[WipKeyResolver[F]] =
+    Ref.of[F, Map[RegistrationId, Cached]](Map.empty).map { cache =>
+      new HttpWipKeyResolver[F](client, cache, ttl, minRefreshInterval, maxBodyBytes)
+    }
+
+  private[wag] final case class Cached(keys: JWKSet, fetchedAt: Instant)
+
+  /** RFC 8414 section 3: the well-known segment goes between the host and the issuer's path. */
+  private[wag] def rfc8414MetadataUrl(issuer: IssuerId): String = {
+    val uri  = new URI(issuer.value)
+    val path = Option(uri.getRawPath).filterNot(p => p.isEmpty || p == "/").getOrElse("")
+    s"https://${uri.getRawAuthority}/.well-known/oauth-authorization-server$path"
+  }
+
+  /** OpenID Connect Discovery: the well-known segment is appended to the issuer. */
+  private[wag] def oidcMetadataUrl(issuer: IssuerId): String =
+    issuer.value.stripSuffix("/") + "/.well-known/openid-configuration"
+}
+
+private final class HttpWipKeyResolver[F[_]: Async](
+    client: Client[F],
+    cache: Ref[F, Map[RegistrationId, WipKeyResolver.Cached]],
+    ttl: FiniteDuration,
+    minRefreshInterval: FiniteDuration,
+    maxBodyBytes: Int
+) extends WipKeyResolver[F] {
+  import WipKeyResolver.*
+
+  def keysFor(reg: WipRegistration): F[Either[String, JWKSet]] =
+    reg.keys match {
+      case KeySource.Jwks(set) => set.asRight[String].pure[F]
+      case _                   => cached(reg, ttl)
+    }
+
+  def refresh(reg: WipRegistration): F[Either[String, JWKSet]] =
+    reg.keys match {
+      case KeySource.Jwks(set) => set.asRight[String].pure[F]
+      case _                   => cached(reg, minRefreshInterval)
+    }
+
+  private def cached(reg: WipRegistration, maxAge: FiniteDuration): F[Either[String, JWKSet]] =
+    for {
+      now   <- Clock[F].realTimeInstant
+      entry <- cache.get.map(_.get(reg.id))
+      result <- entry match {
+        case Some(c) if c.fetchedAt.plusMillis(maxAge.toMillis).isAfter(now) => c.keys.asRight[String].pure[F]
+        case _ =>
+          fetch(reg).flatTap {
+            case Right(keys) => cache.update(_.updated(reg.id, Cached(keys, now)))
+            case Left(_)     => Async[F].unit
+          }
+      }
+    } yield result
+
+  private def fetch(reg: WipRegistration): F[Either[String, JWKSet]] =
+    reg.keys match {
+      case KeySource.Jwks(set)    => set.asRight[String].pure[F]
+      case KeySource.JwksUrl(uri) => fetchJwks(uri.value)
+      case KeySource.IssuerMetadata =>
+        getString(rfc8414MetadataUrl(reg.issuer))
+          .flatMap {
+            case Right(body) => body.asRight[String].pure[F]
+            case Left(_)     => getString(oidcMetadataUrl(reg.issuer))
+          }
+          .flatMap {
+            case Left(e)     => e.asLeft[JWKSet].pure[F]
+            case Right(body) =>
+              jwksUriFromMetadata(reg.issuer, body) match {
+                case Left(e)    => e.asLeft[JWKSet].pure[F]
+                case Right(uri) => fetchJwks(uri)
+              }
+          }
+    }
+
+  /** The metadata `issuer` MUST be identical to the registered issuer id (RFC 8414 section 3.3). */
+  private def jwksUriFromMetadata(issuer: IssuerId, body: String): Either[String, String] =
+    for {
+      json <- parseJson(body).leftMap(e => s"issuer metadata is not JSON: ${e.getMessage}")
+      iss  <- json.hcursor.get[String]("issuer").leftMap(_ => "issuer metadata has no issuer")
+      _    <- Either.cond(iss == issuer.value, (), s"metadata issuer $iss differs from registered $issuer")
+      raw  <- json.hcursor.get[String]("jwks_uri").leftMap(_ => "issuer metadata has no jwks_uri")
+      uri  <- HttpsUrl.either(raw).leftMap(e => s"jwks_uri $raw: $e")
+    } yield uri.value
+
+  private def fetchJwks(uri: String): F[Either[String, JWKSet]] =
+    getString(uri).map(_.flatMap { body =>
+      Either
+        .catchNonFatal(JWKSet.parse(body))
+        .leftMap(e => s"JWK Set at $uri does not parse: ${e.getMessage}")
+    })
+
+  private def getString(url: String): F[Either[String, String]] =
+    Uri.fromString(url) match {
+      case Left(e) => s"bad URL $url: ${e.message}".asLeft[String].pure[F]
+      case Right(uri) =>
+        val req = Request[F](Method.GET, uri).putHeaders(Accept(MediaType.application.json))
+        client
+          .run(req)
+          .use { resp =>
+            if (resp.status.code != 200) s"GET $url returned ${resp.status.code}".asLeft[String].pure[F]
+            else
+              resp.body.take(maxBodyBytes.toLong + 1).compile.to(Array).map { bytes =>
+                if (bytes.length > maxBodyBytes) s"GET $url: response too large".asLeft[String]
+                else new String(bytes, "UTF-8").asRight[String]
+              }
+          }
+          .handleError(e => s"GET $url failed: ${e.getMessage}".asLeft[String])
+    }
+}
