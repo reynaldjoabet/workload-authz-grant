@@ -22,5 +22,24 @@ ThisBuild / scalacOptions := Seq(
 lazy val root = (project in file("."))
   .settings(
     name := "workload-authz-grant",
-    libraryDependencies += munit % Test
+    libraryDependencies ++= Seq(
+      catsEffect,
+      http4sDsl,
+      http4sClient,
+      http4sCirce,
+      circeCore,
+      circeParser,
+      iron,
+      nimbusJoseJwt,
+      kindlingsJsoniterJson,
+      kindlingsJsoniterDerivation,
+      kindlingsPureconfigDerivation,
+      kindlingsCirceDerivation,
+      kindlingsIronIntegration,
+      kindlingsNeotypeIntegration,
+      kindlingsNewtypeIntegration,
+      kindlingsRefinedIntegration,
+      munit           % Test,
+      munitCatsEffect % Test
+    )
   )
