@@ -1,0 +1,63 @@
+package wag
+
+import cats.effect.{Clock, Sync}
+import cats.syntax.all.*
+import com.nimbusds.jose.{JOSEObjectType, JWSHeader}
+import com.nimbusds.jose.crypto.ECDSASigner
+import com.nimbusds.jose.crypto.impl.ECDSA
+import com.nimbusds.jose.jwk.{ECKey, JWKSet}
+import com.nimbusds.jwt.{JWTClaimsSet, SignedJWT}
+
+import java.time.Instant
+import java.util.{Date, UUID}
+
+final case class IssuedToken(value: String, expiresInSeconds: Long, scope: Set[ScopeToken])
+
+/** Mints the access token. Its format is the AS's business; the draft does not define it. */
+trait AccessTokenIssuer[F[_]] {
+  def issue(wag: ValidatedWag, grant: Grant): F[IssuedToken]
+}
+
+/** Signed JWT access tokens.
+  *
+  * Lifetime is the smaller of the configured TTL and what is left of the WAG, since the access
+  * token SHOULD NOT significantly outlive the assertion (section 5). `sub` is the Agent's
+  * (registration, sub) pair so it is unique across WIPs.
+  */
+final class JwtAccessTokenIssuer[F[_]: Sync](config: AsConfig, signingKey: ECKey) extends AccessTokenIssuer[F] {
+
+  private val signer = new ECDSASigner(signingKey)
+  private val header =
+    new JWSHeader.Builder(ECDSA.resolveAlgorithm(signingKey.getCurve))
+      .`type`(JOSEObjectType.JWT)
+      .keyID(signingKey.getKeyID)
+      .build()
+
+  /** For resource servers that verify the tokens. */
+  def publicJwks: JWKSet = new JWKSet(signingKey.toPublicJWK)
+
+  def issue(wag: ValidatedWag, grant: Grant): F[IssuedToken] =
+    Clock[F].realTimeInstant.flatMap { now =>
+      val byTtl  = now.plusMillis(config.accessTokenTtl.toMillis)
+      val capped = if (wag.claims.expiresAt.isBefore(byTtl)) wag.claims.expiresAt else byTtl
+      val exp    = if (capped.isAfter(now)) capped else now.plusSeconds(1)
+      Sync[F].delay {
+        val builder = new JWTClaimsSet.Builder()
+          .issuer(config.issuer.value)
+          .subject(wag.agent.toString)
+          .claim("wip_iss", wag.claims.issuer.value)
+          .claim("agent_sub", wag.claims.subject.value)
+          .issueTime(Date.from(now))
+          .expirationTime(Date.from(exp))
+          .jwtID(UUID.randomUUID().toString)
+          .claim("scope", ScopeToken.render(grant.scope))
+        val claims = grant.resource.fold(builder)(r => builder.audience(r.value)).build()
+        val jwt    = new SignedJWT(header, claims)
+        jwt.sign(signer)
+        IssuedToken(jwt.serialize(), secondsBetween(now, exp), grant.scope)
+      }
+    }
+
+  private def secondsBetween(from: Instant, to: Instant): Long =
+    math.max(1L, (to.toEpochMilli - from.toEpochMilli) / 1000)
+}

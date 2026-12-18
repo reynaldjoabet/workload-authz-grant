@@ -1,0 +1,278 @@
+package wag
+
+import cats.effect.IO
+import cats.syntax.all.*
+import com.nimbusds.jose.{JOSEObjectType, JWSAlgorithm, JWSHeader}
+import com.nimbusds.jose.crypto.{ECDSAVerifier, MACSigner}
+import com.nimbusds.jwt.{JWTClaimsSet, SignedJWT}
+import io.github.iltotore.iron.*
+import munit.CatsEffectSuite
+
+import java.time.Instant
+import java.util.Date
+import scala.jdk.CollectionConverters.*
+
+import Fixtures.*
+
+class TokenEndpointSuite extends CatsEffectSuite {
+
+  private def mint(scope: Set[ScopeToken] = Set.empty): IO[String] =
+    wip().mint(agent, asIssuer, scope = scope, nickname = Some(Nickname("Database Migration helper")), claims = roles)
+
+  // ---------------------------------------------------------------- happy path
+
+  test("an unseen agent gets an access token with no client registration") {
+    for {
+      ep  <- endpoint()
+      wag <- mint(scopes("tickets:read", "comments:write"))
+      res <- ep.handle(form(wag, "resource" -> apiUrl))
+    } yield {
+      val t = tokenOf(res)
+      assertEquals(t.tokenType, "Bearer")
+      assertEquals(t.scope, scopes("tickets:read", "comments:write"))
+      assert(t.expiresIn > 0 && t.expiresIn <= 300, s"expires_in ${t.expiresIn}")
+
+      val at = SignedJWT.parse(t.accessToken)
+      assert(at.verify(new ECDSAVerifier(asKey.toPublicJWK)))
+      val c = at.getJWTClaimsSet
+      assertEquals(c.getIssuer, asIssuer.value)
+      assertEquals(c.getAudience.asScala.toList, List(apiUrl))
+      assertEquals(c.getSubject, "acme/agent/7f3d9as3")
+      assertEquals(c.getStringClaim("agent_sub"), agent.value)
+    }
+  }
+
+  test("each new agent is accepted on first assertion, with no AS-side setup") {
+    for {
+      ep <- endpoint()
+      results <- List("agent/a", "agent/b", "agent/c").traverse { sub =>
+        wip().mint(AgentId.applyUnsafe(sub), asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      }
+    } yield results.foreach(r => assertEquals(tokenOf(r).scope, scopes("tickets:read", "comments:write")))
+  }
+
+  test("the access token never outlives the WAG") {
+    val shortLived = new WorkloadIdentityProvider[IO](wipIssuer, wipKey, lifetime = scala.concurrent.duration.Duration(20, "s"))
+    for {
+      ep  <- endpoint()
+      wag <- shortLived.mint(agent, asIssuer, claims = roles)
+      res <- ep.handle(form(wag))
+    } yield assert(tokenOf(res).expiresIn <= 20)
+  }
+
+  test("aud may be the AS token endpoint URL instead of its issuer id") {
+    val wag = craft(claimSet = claims().audience(tokenEndpointUrl.value).build())
+    endpoint().flatMap(_.handle(form(wag))).map(r => expectToken(r))
+  }
+
+  test("typ is compared as a media type: case-insensitive, application/ optional") {
+    for {
+      ep <- endpoint()
+      a  <- ep.handle(form(craft(typ = Some("application/oauth-wag+jwt"))))
+      b  <- ep.handle(form(craft(typ = Some("OAuth-WAG+JWT"))))
+    } yield { expectToken(a); expectToken(b) }
+  }
+
+  // ------------------------------------------------------------ trust in the WIP
+
+  test("an issuer with no registration is refused, and the AS administrator must act") {
+    val other = craft(claimSet = claims().issuer("https://evil.example").build())
+    endpoint().flatMap(_.handle(form(other))).map { r =>
+      val e = errorOf(r, "invalid_grant")
+      assert(e.description.startsWith("AS administrator must act"), e.description)
+    }
+  }
+
+  test("iss is compared as an exact string") {
+    val trailingSlash = craft(claimSet = claims().issuer(wipIssuer.value + "/").build())
+    endpoint().flatMap(_.handle(form(trailingSlash))).map(r => expectError(r, "invalid_grant"))
+  }
+
+  test("a JWT that is not typed as a WAG is refused, and the Platform must act") {
+    for {
+      ep <- endpoint()
+      a  <- ep.handle(form(craft(typ = Some("JWT"))))
+      b  <- ep.handle(form(craft(typ = None)))
+    } yield List(a, b).foreach { r =>
+      assert(errorOf(r, "invalid_grant").description.startsWith("Platform must act"))
+    }
+  }
+
+  test("a WAG signed by any key but the registered one is refused") {
+    val impostor = ecKey(wipKey.getKeyID) // same kid, different key
+    endpoint().flatMap(_.handle(form(craft(key = impostor)))).map(r => expectError(r, "invalid_grant"))
+  }
+
+  test("a key embedded in the header (jwk) is never trusted") {
+    val attacker = ecKey("attacker")
+    val wag      = craft(key = attacker, header = _.jwk(attacker.toPublicJWK))
+    endpoint().flatMap(_.handle(form(wag))).map(r => expectError(r, "invalid_grant"))
+  }
+
+  test("symmetric algorithms are refused") {
+    val header = new JWSHeader.Builder(JWSAlgorithm.HS256).`type`(new JOSEObjectType(Wag.MediaType)).build()
+    val jwt    = new SignedJWT(header, claims().build())
+    jwt.sign(new MACSigner(Array.fill[Byte](32)(7)))
+    endpoint().flatMap(_.handle(form(jwt.serialize()))).map { r =>
+      assert(errorOf(r, "invalid_grant").description.contains("HS256"))
+    }
+  }
+
+  // ------------------------------------------------------------------ claims
+
+  test("a WAG for another AS is refused") {
+    val wag = craft(claimSet = claims().audience("https://other-as.example").build())
+    endpoint().flatMap(_.handle(form(wag))).map(r => expectError(r, "invalid_grant"))
+  }
+
+  test("aud must be a single value") {
+    val wag = craft(claimSet = claims().audience(List(asIssuer.value, "https://other-as.example").asJava).build())
+    endpoint().flatMap(_.handle(form(wag))).map(r => expectError(r, "invalid_grant"))
+  }
+
+  test("an expired WAG is refused") {
+    val past = Instant.now().minusSeconds(3600)
+    val wag  = craft(claimSet = claims(past).build())
+    endpoint().flatMap(_.handle(form(wag))).map { r =>
+      assert(errorOf(r, "invalid_grant").description.contains("expired"))
+    }
+  }
+
+  test("missing sub, jti or exp are refused") {
+    val now = Instant.now()
+    val broken = List(
+      new JWTClaimsSet.Builder(claims(now).build()).subject(null).build(),
+      new JWTClaimsSet.Builder(claims(now).build()).jwtID(null).build(),
+      new JWTClaimsSet.Builder(claims(now).build()).expirationTime(null).build()
+    )
+    endpoint().flatMap(ep => broken.traverse(c => ep.handle(form(craft(claimSet = c))))).map { rs =>
+      rs.foreach(r => expectError(r, "invalid_grant"))
+    }
+  }
+
+  test("a WAG with an over-long lifetime is refused (local hardening)") {
+    val now = Instant.now()
+    val wag = craft(claimSet = claims(now).expirationTime(Date.from(now.plusSeconds(86400))).build())
+    endpoint().flatMap(_.handle(form(wag))).map(r => expectError(r, "invalid_grant"))
+  }
+
+  test("a WAG can be used only once") {
+    for {
+      ep     <- endpoint()
+      wag    <- mint()
+      first  <- ep.handle(form(wag))
+      second <- ep.handle(form(wag))
+    } yield {
+      expectToken(first)
+      assert(errorOf(second, "invalid_grant").description.contains("jti"))
+    }
+  }
+
+  // ------------------------------------------------------------------ policy
+
+  test("the AS grants the allowed subset of the asserted scopes") {
+    for {
+      ep  <- endpoint()
+      wag <- mint(scopes("tickets:read", "admin"))
+      res <- ep.handle(form(wag))
+    } yield assertEquals(tokenOf(res).scope, scopes("tickets:read"))
+  }
+
+  test("only disallowed scopes give invalid_scope") {
+    endpoint().flatMap(ep => mint(scopes("admin")).flatMap(w => ep.handle(form(w)))).map(r => expectError(r, "invalid_scope"))
+  }
+
+  test("a scope request parameter can only narrow the asserted scopes") {
+    for {
+      ep  <- endpoint()
+      a   <- mint(scopes("tickets:read", "comments:write")).flatMap(w => ep.handle(form(w, "scope" -> "tickets:read")))
+      b   <- mint(scopes("tickets:read")).flatMap(w => ep.handle(form(w, "scope" -> "comments:write")))
+    } yield {
+      assertEquals(tokenOf(a).scope, scopes("tickets:read"))
+      expectError(b, "invalid_scope")
+    }
+  }
+
+  test("an unknown resource gives invalid_target") {
+    endpoint().flatMap(ep => mint().flatMap(w => ep.handle(form(w, "resource" -> "https://logs.saas.example/"))))
+      .map(r => expectError(r, "invalid_target"))
+  }
+
+  test("the AS may require the resource parameter") {
+    endpoint(cfg = config.copy(requireResource = true)).flatMap(ep => mint().flatMap(w => ep.handle(form(w))))
+      .map(r => expectError(r, "invalid_target"))
+  }
+
+  test("an agent without a mapped claim holds no permission") {
+    val wag = wip().mint(agent, asIssuer, claims = Map(ClaimName("roles") -> List("marketing")))
+    endpoint().flatMap(ep => wag.flatMap(w => ep.handle(form(w)))).map { r =>
+      assert(errorOf(r, "invalid_grant").description.startsWith("AS administrator must act"))
+    }
+  }
+
+  test("nickname can never be used in a permission rule") {
+    assert(PolicyClaim.either("nickname").isLeft)
+    assert(compileErrors("""PolicyClaim("nickname")""").contains("nickname MUST NOT be used for authorization"))
+  }
+
+  test("a registration can cap how many new agents it accepts") {
+    val capped = Registrations.unsafe(acmeRegistration.copy(maxAgents = Some(AgentLimit(1))))
+    for {
+      ep <- endpoint(registrations = capped)
+      a  <- wip().mint(AgentId("agent/1"), asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      b  <- wip().mint(AgentId("agent/2"), asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      a2 <- wip().mint(AgentId("agent/1"), asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+    } yield {
+      expectToken(a)
+      expectError(b, "invalid_grant")
+      expectToken(a2) // known agents keep working
+    }
+  }
+
+  // --------------------------------------------------------- shared issuers
+
+  test("WIPs sharing an issuer id are told apart by the tenant claim") {
+    val acmeT  = TenantMatch(ClaimName("tenant"), "acme")
+    val globex = RegistrationId("globex")
+    val regs = Registrations.unsafe(
+      acmeRegistration.copy(tenant = Some(acmeT)),
+      WipRegistration(globex, wipIssuer, KeySource.Jwks(jwks(wipKey)), Some(TenantMatch(ClaimName("tenant"), "globex")))
+    )
+    val globexRules = rules ++ Map(globex -> List(PermissionRule(PolicyClaim("roles"), "databases-team", api, scopes("tickets:read"))))
+    for {
+      ep       <- endpoint(registrations = regs, policyRules = globexRules)
+      asAcme   <- wip(Some(acmeT)).mint(agent, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      asGlobex <- wip(Some(TenantMatch(ClaimName("tenant"), "globex"))).mint(agent, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      noTenant <- wip().mint(agent, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      unknown  <- wip(Some(TenantMatch(ClaimName("tenant"), "initech"))).mint(agent, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+    } yield {
+      // Same sub, two registrations: two different agents with different permissions.
+      assertEquals(tokenOf(asAcme).scope, scopes("tickets:read", "comments:write"))
+      assertEquals(tokenOf(asGlobex).scope, scopes("tickets:read"))
+      expectError(noTenant, "invalid_grant")
+      expectError(unknown, "invalid_grant")
+    }
+  }
+
+  // ------------------------------------------------------------ request shape
+
+  test("request errors: wrong grant type, missing assertion, repeated parameters") {
+    for {
+      ep  <- endpoint()
+      wag <- mint()
+      a   <- ep.handle(Map("grant_type" -> List("client_credentials"), "assertion" -> List(wag)))
+      b   <- ep.handle(Map("grant_type" -> List(Wag.GrantType)))
+      c   <- ep.handle(Map("grant_type" -> List(Wag.GrantType), "assertion" -> List(wag, wag)))
+      d   <- ep.handle(form("not-a-jwt"))
+    } yield {
+      expectError(a, "unsupported_grant_type")
+      expectError(b, "invalid_request")
+      expectError(c, "invalid_request")
+      expectError(d, "invalid_grant")
+    }
+  }
+
+  test("client_id is ignored: it carries no meaning for this grant") {
+    endpoint().flatMap(ep => mint().flatMap(w => ep.handle(form(w, "client_id" -> "whatever")))).map(r => expectToken(r))
+  }
+}
