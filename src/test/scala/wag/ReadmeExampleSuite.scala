@@ -18,7 +18,7 @@ class ReadmeExampleSuite extends CatsEffectSuite {
   test("README example: a new agent gets an access token") {
     // --- Platform side: the Workload Identity Provider ---------------------------------
     val wipKey = new ECKeyGenerator(Curve.P_256).keyID("key-2026-10").generate()
-    val wip = new WorkloadIdentityProvider[IO](
+    val wip    = new WorkloadIdentityProvider[IO](
       IssuerId.applyUnsafe("https://acme.agents.platform.example"),
       wipKey
     )

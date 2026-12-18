@@ -2,6 +2,7 @@ package wag.server.policy
 
 import wag.model.*
 import wag.server.validation.ValidatedWag
+
 /** What the AS decided to grant. */
 final case class Grant(scope: Set[ScopeToken], resource: Option[ResourceUri])
 

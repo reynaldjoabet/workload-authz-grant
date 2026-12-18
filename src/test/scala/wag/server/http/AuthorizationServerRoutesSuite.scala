@@ -22,16 +22,17 @@ import wag.server.validation.*
 import wag.testkit.Fixtures.*
 class AuthorizationServerRoutesSuite extends CatsEffectSuite {
 
-  private def app = endpoint().map(ep => AuthorizationServerRoutes[IO](ep, AuthorizationServerMetadata.json(config)).orNotFound)
+  private def app =
+    endpoint().map(ep => AuthorizationServerRoutes[IO](ep, AuthorizationServerMetadata.json(config)).orNotFound)
 
   private def post(form: UrlForm) = Request[IO](Method.POST, uri"/token").withEntity(form)
 
   test("POST /token returns a bearer token, no refresh token, and no-store") {
     for {
-      routes <- app
+      routes    <- app
       assertion <- wip().mint(agentId, asIssuer, claims = roles)
-      resp   <- routes.run(post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> assertion, "resource" -> apiUrl)))
-      body   <- resp.as[Json]
+      resp <- routes.run(post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> assertion, "resource" -> apiUrl)))
+      body <- resp.as[Json]
     } yield {
       assertEquals(resp.status.code, 200)
       assertEquals(resp.headers.get(CIString("Cache-Control")).map(_.head.value), Some("no-store"))

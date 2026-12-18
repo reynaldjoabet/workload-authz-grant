@@ -14,14 +14,14 @@ import scala.jdk.CollectionConverters.*
 
 import wag.Wag
 import wag.model.*
+
 /** An extra claim about the Agent, e.g. `roles`. */
 type ClaimValue = String | List[String]
 
 /** The Platform side: the Workload Identity Provider that issues WAGs (section 5.1).
   *
-  * How an Agent asks for a WAG is out of scope for the draft. This class only mints them; put
-  * it behind whatever the Platform uses, e.g. RFC 8693 token exchange with
-  * `requested_token_type` = [[Wag.TokenTypeUri]].
+  * How an Agent asks for a WAG is out of scope for the draft. This class only mints them; put it behind whatever the
+  * Platform uses, e.g. RFC 8693 token exchange with `requested_token_type` = [[Wag.TokenTypeUri]].
   *
   * @param differentiatingClaim
   *   when several WIPs share one issuer id, the claim that tells them apart (section 6.3)
@@ -72,7 +72,7 @@ final class WorkloadIdentityProvider[F[_]: Sync](
           val withScope  = if (scope.isEmpty) base else base.claim("scope", ScopeToken.render(scope))
           val withNick   = nickname.fold(withScope)(n => withScope.claim("nickname", n.value))
           val withTenant = differentiatingClaim.fold(withNick)(t => withNick.claim(t.claim.value, t.value))
-          val all = claims.foldLeft(withTenant) { case (b, (name, value)) =>
+          val all        = claims.foldLeft(withTenant) { case (b, (name, value)) =>
             value match {
               case s: String                  => b.claim(name.value, s)
               case l: List[String] @unchecked => b.claim(name.value, l.asJava)

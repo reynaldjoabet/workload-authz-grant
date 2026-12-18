@@ -1,4 +1,5 @@
 package wag
+
 /** Identifiers fixed by draft-carleton-workload-authz-grant-02. */
 object Wag {
 

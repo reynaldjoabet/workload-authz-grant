@@ -5,6 +5,7 @@ import io.github.iltotore.iron.*
 import scala.concurrent.duration.*
 
 import wag.model.*
+
 /** Settings of the authorization server side.
   *
   * @param issuer

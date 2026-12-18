@@ -2,8 +2,9 @@ package wag.model
 
 import io.github.iltotore.iron.*
 import io.github.iltotore.iron.constraint.all.*
-/** The issuer identifier of a WIP or an AS. Compared to `iss` and `aud` by simple string
-  * comparison, so it is kept exactly as written.
+
+/** The issuer identifier of a WIP or an AS. Compared to `iss` and `aud` by simple string comparison, so it is kept
+  * exactly as written.
   */
 type IssuerId = IssuerId.T
 object IssuerId extends RefinedType[String, IssuerUrlConstraint] {
@@ -22,8 +23,8 @@ object ResourceUri extends RefinedType[String, ResourceUriConstraint] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
-/** The Agent Identifier carried in `sub`: opaque, unique within one WIP, never reassigned,
-  * compared case-sensitively (section 4).
+/** The Agent Identifier carried in `sub`: opaque, unique within one WIP, never reassigned, compared case-sensitively
+  * (section 4).
   */
 type AgentId = AgentId.T
 object AgentId extends RefinedType[String, Not[Blank]] {
@@ -42,8 +43,8 @@ object ClaimName extends RefinedType[String, Not[Blank]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
-/** A claim name that authorization policy may read. `nickname` is excluded by the type: it
-  * MUST NOT be used in authorization decisions (section 10).
+/** A claim name that authorization policy may read. `nickname` is excluded by the type: it MUST NOT be used in
+  * authorization decisions (section 10).
   */
 type PolicyClaim = PolicyClaim.T
 object PolicyClaim

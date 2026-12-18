@@ -5,18 +5,19 @@ import scala.util.Try
 
 import wag.Wag
 import wag.model.*
+
 /** The set of WIP registrations an AS trusts.
   *
-  * The draft says the AS MUST ensure an assertion can match at most one registration (section
-  * 6.1). This is enforced when the set is built: registrations that share an issuer id must all
-  * name the same differentiating claim, with distinct values.
+  * The draft says the AS MUST ensure an assertion can match at most one registration (section 6.1). This is enforced
+  * when the set is built: registrations that share an issuer id must all name the same differentiating claim, with
+  * distinct values.
   */
 final class WipRegistrations private (all: List[WipRegistration]) {
 
   def list: List[WipRegistration] = all
 
-  /** Every registration this claims set matches: same `iss` (simple string comparison) and, if
-    * the registration names a tenant claim, that claim with the registered value.
+  /** Every registration this claims set matches: same `iss` (simple string comparison) and, if the registration names a
+    * tenant claim, that claim with the registered value.
     */
   def matching(claims: JWTClaimsSet): List[WipRegistration] = {
     val iss = Option(claims.getIssuer)
@@ -34,7 +35,7 @@ final class WipRegistrations private (all: List[WipRegistration]) {
 object WipRegistrations {
 
   def of(registrations: WipRegistration*): Either[String, WipRegistrations] = {
-    val regs = registrations.toList
+    val regs   = registrations.toList
     val dupIds = regs.groupBy(_.id).collect { case (id, rs) if rs.sizeIs > 1 => id.value }
     if (dupIds.nonEmpty) Left(s"duplicate registration ids: ${dupIds.mkString(", ")}")
     else

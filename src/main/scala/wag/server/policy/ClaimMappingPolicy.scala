@@ -5,9 +5,10 @@ import cats.syntax.all.*
 
 import wag.model.*
 import wag.server.validation.ValidatedWag
-/** One permission: Agents of a registration whose `claim` holds `value` may get `scopes` for
-  * `resource`. Claim names are read per registration: the same claim from another WIP is not
-  * assumed to mean the same thing (section 6.2). [[PolicyClaim]] cannot be `nickname`.
+
+/** One permission: Agents of a registration whose `claim` holds `value` may get `scopes` for `resource`. Claim names
+  * are read per registration: the same claim from another WIP is not assumed to mean the same thing (section 6.2).
+  * [[PolicyClaim]] cannot be `nickname`.
   */
 final case class PermissionRule(claim: PolicyClaim, value: String, resource: ResourceUri, scopes: Set[ScopeToken])
 
@@ -27,9 +28,9 @@ final class ClaimMappingPolicy[F[_]: Applicative](rules: Map[RegistrationId, Lis
       if (held.isEmpty) Left(PolicyDenial.NoPermission)
       else {
         val resources = held.map(_.resource).distinct
-        val target = resource match {
+        val target    = resource match {
           case Some(r) => Either.cond(resources.contains(r), r, PolicyDenial.ResourceRefused(r))
-          case None =>
+          case None    =>
             resources match {
               case only :: Nil => Right(only)
               case _           => Left(PolicyDenial.ResourceRequired)

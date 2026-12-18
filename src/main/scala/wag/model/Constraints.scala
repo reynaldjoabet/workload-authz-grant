@@ -3,13 +3,14 @@ package wag.model
 import io.github.iltotore.iron.*
 import java.net.URI
 import scala.util.Try
+
 /** An https URL with a host and no fragment. */
 final class HttpsUrlConstraint
 
 object HttpsUrlConstraint {
   given Constraint[String, HttpsUrlConstraint] with {
     override inline def test(inline value: String): Boolean = UriChecks.https(value, allowQuery = true)
-    override inline def message: String = "Should be an https URL with a host and no fragment"
+    override inline def message: String                     = "Should be an https URL with a host and no fragment"
   }
 }
 
@@ -29,7 +30,7 @@ final class ResourceUriConstraint
 object ResourceUriConstraint {
   given Constraint[String, ResourceUriConstraint] with {
     override inline def test(inline value: String): Boolean = UriChecks.absoluteWithoutFragment(value)
-    override inline def message: String = "Should be an absolute URI without a fragment"
+    override inline def message: String                     = "Should be an absolute URI without a fragment"
   }
 }
 

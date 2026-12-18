@@ -25,7 +25,10 @@ class WipRegistrationsSuite extends FunSuite {
   }
 
   test("a shared issuer where only some registrations name a tenant is refused") {
-    val tenanted = acmeRegistration.copy(id = RegistrationId("t"), differentiatingClaim = Some(DifferentiatingClaim(ClaimName("tenant"), "a")))
+    val tenanted = acmeRegistration.copy(
+      id = RegistrationId("t"),
+      differentiatingClaim = Some(DifferentiatingClaim(ClaimName("tenant"), "a"))
+    )
     assert(WipRegistrations.of(acmeRegistration, tenanted).isLeft)
   }
 
@@ -42,6 +45,10 @@ class WipRegistrationsSuite extends FunSuite {
 
   test("registration ids must be unique, and a tenant claim cannot be a profile claim") {
     assert(WipRegistrations.of(acmeRegistration, acmeRegistration.copy(issuer = asIssuer)).isLeft)
-    assert(WipRegistrations.of(acmeRegistration.copy(differentiatingClaim = Some(DifferentiatingClaim(ClaimName("sub"), "x")))).isLeft)
+    assert(
+      WipRegistrations
+        .of(acmeRegistration.copy(differentiatingClaim = Some(DifferentiatingClaim(ClaimName("sub"), "x"))))
+        .isLeft
+    )
   }
 }

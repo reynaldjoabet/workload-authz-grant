@@ -11,18 +11,17 @@ import wag.server.agent.AgentDirectory
 import wag.server.policy.GrantPolicy
 import wag.server.registration.{WipKeyResolver, WipRegistrations}
 import wag.server.validation.{ReplayGuard, ValidatedWag, WagValidator}
-/** A successful token response. There is no refresh token: the AS MUST NOT issue one for
-  * this grant (section 5).
+
+/** A successful token response. There is no refresh token: the AS MUST NOT issue one for this grant (section 5).
   */
 final case class TokenResponse(accessToken: String, expiresIn: Long, scope: Set[ScopeToken]) {
   val tokenType: String = "Bearer"
 }
 
-/** Handles `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` token requests that carry
-  * a WAG (section 5).
+/** Handles `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` token requests that carry a WAG (section 5).
   *
-  * No client authentication is required and `client_id` has no meaning here: the AS MUST NOT
-  * require a client registration per Agent.
+  * No client authentication is required and `client_id` has no meaning here: the AS MUST NOT require a client
+  * registration per Agent.
   */
 final class TokenEndpoint[F[_]: Sync](
     config: AuthorizationServerConfig,
@@ -39,34 +38,45 @@ final class TokenEndpoint[F[_]: Sync](
   def handle(form: Map[String, List[String]]): F[Either[OAuthError, TokenResponse]] = {
     val flow: Result[TokenResponse] = for {
       grantType <- EitherT.fromEither[F](required(form, "grant_type"))
-      _ <- EitherT.fromEither[F](
-        Either.cond(grantType == Wag.GrantType, (), OAuthError.unsupportedGrantType(s"unsupported grant_type $grantType"))
+      _         <- EitherT.fromEither[F](
+        Either.cond(
+          grantType == Wag.GrantType,
+          (),
+          OAuthError.unsupportedGrantType(s"unsupported grant_type $grantType")
+        )
       )
       assertion <- EitherT.fromEither[F](required(form, "assertion"))
       resource  <- EitherT.fromEither[F](resourceOf(form))
       scopeArg  <- EitherT.fromEither[F](optional(form, "scope"))
-      narrowed <- EitherT.fromEither[F](
+      narrowed  <- EitherT.fromEither[F](
         scopeArg.traverse(ScopeToken.parse).leftMap(e => OAuthError("invalid_scope", s"malformed scope: $e"))
       )
-      wag <- EitherT(validator.validate(assertion)).leftMap(OAuthError.fromWag(_, config.errorUri))
+      wag       <- EitherT(validator.validate(assertion)).leftMap(OAuthError.fromWag(_, config.errorUri))
       requested <- EitherT.fromEither[F](requestedScope(wag, narrowed))
-      grant <- EitherT(policy.decide(wag, resource, requested))
+      grant     <- EitherT(policy.decide(wag, resource, requested))
         .leftMap(OAuthError.fromPolicy(_, wag.agent, config.errorUri))
       token <- EitherT.liftF(tokens.issue(wag, grant))
     } yield TokenResponse(token.value, token.expiresInSeconds, token.scope)
     flow.value
   }
 
-  /** The WIP asserts scopes in the `scope` claim. A `scope` request parameter (RFC 7523
-    * section 2.1) may only narrow them further.
+  /** The WIP asserts scopes in the `scope` claim. A `scope` request parameter (RFC 7523 section 2.1) may only narrow
+    * them further.
     */
-  private def requestedScope(wag: ValidatedWag, narrowed: Option[Set[ScopeToken]]): Either[OAuthError, Set[ScopeToken]] =
+  private def requestedScope(
+      wag: ValidatedWag,
+      narrowed: Option[Set[ScopeToken]]
+  ): Either[OAuthError, Set[ScopeToken]] =
     (wag.claims.scope, narrowed) match {
-      case (asserted, None)                    => Right(asserted)
+      case (asserted, None)                        => Right(asserted)
       case (asserted, Some(n)) if asserted.isEmpty => Right(n)
-      case (asserted, Some(n)) =>
+      case (asserted, Some(n))                     =>
         val both = asserted.intersect(n)
-        Either.cond(both.nonEmpty, both, OAuthError("invalid_scope", "requested scope is outside the assertion's scope"))
+        Either.cond(
+          both.nonEmpty,
+          both,
+          OAuthError("invalid_scope", "requested scope is outside the assertion's scope")
+        )
     }
 
   /** `resource` is RECOMMENDED; the AS MAY refuse a request that lacks it (RFC 8707). */
@@ -74,7 +84,7 @@ final class TokenEndpoint[F[_]: Sync](
     form.getOrElse("resource", Nil) match {
       case Nil if config.requireResource => Left(OAuthError("invalid_target", "the resource parameter is required"))
       case Nil                           => Right(None)
-      case r :: Nil =>
+      case r :: Nil                      =>
         ResourceUri.either(r).bimap(e => OAuthError("invalid_target", s"resource: $e"), Some(_))
       case _ => Left(OAuthError("invalid_target", "only one resource per request is supported"))
     }
@@ -104,5 +114,10 @@ object TokenEndpoint {
     for {
       replay <- ReplayGuard.inMemory[F]
       agents <- AgentDirectory.inMemory[F]
-    } yield new TokenEndpoint[F](config, new WagValidator[F](config, registrations, keys, replay, agents), policy, tokens)
+    } yield new TokenEndpoint[F](
+      config,
+      new WagValidator[F](config, registrations, keys, replay, agents),
+      policy,
+      tokens
+    )
 }

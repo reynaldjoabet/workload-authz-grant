@@ -3,6 +3,7 @@ package wag.server.registration
 import com.nimbusds.jose.jwk.JWKSet
 
 import wag.model.*
+
 /** Where the AS gets the WIP's verification keys (section 6.1). */
 enum KeySource {
 
@@ -23,8 +24,8 @@ object KeySource {
 
 /** The AS's record of one Workload Identity Provider (section 2, section 6).
   *
-  * It is not a client registration: it yields no client_id or credential. `maxAgents` caps how
-  * many distinct Agents the AS accepts on first assertion (section 10).
+  * It is not a client registration: it yields no client_id or credential. `maxAgents` caps how many distinct Agents the
+  * AS accepts on first assertion (section 10).
   */
 final case class WipRegistration(
     id: RegistrationId,

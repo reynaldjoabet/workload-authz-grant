@@ -23,11 +23,12 @@ trait AccessTokenIssuer[F[_]] {
 
 /** Signed JWT access tokens.
   *
-  * Lifetime is the smaller of the configured TTL and what is left of the WAG, since the access
-  * token SHOULD NOT significantly outlive the assertion (section 5). `sub` is the Agent's
-  * (registration, sub) pair so it is unique across WIPs.
+  * Lifetime is the smaller of the configured TTL and what is left of the WAG, since the access token SHOULD NOT
+  * significantly outlive the assertion (section 5). `sub` is the Agent's (registration, sub) pair so it is unique
+  * across WIPs.
   */
-final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, signingKey: ECKey) extends AccessTokenIssuer[F] {
+final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, signingKey: ECKey)
+    extends AccessTokenIssuer[F] {
 
   private val signer = new ECDSASigner(signingKey)
   private val header =

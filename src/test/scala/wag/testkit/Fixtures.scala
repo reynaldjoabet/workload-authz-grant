@@ -21,21 +21,22 @@ import wag.server.policy.*
 import wag.server.registration.*
 import wag.server.token.*
 import wag.server.validation.*
+
 /** The draft's running example: an Acme agent platform and a SaaS ticket tracker. */
 object Fixtures {
 
   // Literals of constraints iron can check while compiling are refined at compile time; the
   // URL constraints run java.net.URI, so those are refined at run time.
-  val asIssuer: IssuerId         = IssuerId.applyUnsafe("https://as.saas.example")
-  val tokenEndpointUrl: HttpsUrl = HttpsUrl.applyUnsafe("https://as.saas.example/token")
-  val wipIssuer: IssuerId        = IssuerId.applyUnsafe("https://acme.agents.platform.example")
-  val apiUrl                     = "https://api.saas.example/"
-  val api: ResourceUri           = ResourceUri.applyUnsafe(apiUrl)
-  val agentId: AgentId             = AgentId("agent/7f3d9as3")
-  val acme: RegistrationId       = RegistrationId("acme")
-  val config: AuthorizationServerConfig           = AuthorizationServerConfig(asIssuer, tokenEndpointUrl)
-  val asKey: ECKey               = ecKey("as-1")
-  val wipKey: ECKey              = ecKey("key-2026-10")
+  val asIssuer: IssuerId                = IssuerId.applyUnsafe("https://as.saas.example")
+  val tokenEndpointUrl: HttpsUrl        = HttpsUrl.applyUnsafe("https://as.saas.example/token")
+  val wipIssuer: IssuerId               = IssuerId.applyUnsafe("https://acme.agents.platform.example")
+  val apiUrl                            = "https://api.saas.example/"
+  val api: ResourceUri                  = ResourceUri.applyUnsafe(apiUrl)
+  val agentId: AgentId                  = AgentId("agent/7f3d9as3")
+  val acme: RegistrationId              = RegistrationId("acme")
+  val config: AuthorizationServerConfig = AuthorizationServerConfig(asIssuer, tokenEndpointUrl)
+  val asKey: ECKey                      = ecKey("as-1")
+  val wipKey: ECKey                     = ecKey("key-2026-10")
   val roles: Map[ClaimName, ClaimValue] = Map(ClaimName("roles") -> List("databases-team"))
 
   def scopes(values: String*): Set[ScopeToken] = values.map(ScopeToken.applyUnsafe).toSet
@@ -47,9 +48,16 @@ object Fixtures {
   val acmeRegistration: WipRegistration = WipRegistration(acme, wipIssuer, KeySource.Jwks(jwks(wipKey)))
 
   val rules: Map[RegistrationId, List[PermissionRule]] =
-    Map(acme -> List(PermissionRule(PolicyClaim("roles"), "databases-team", api, scopes("tickets:read", "comments:write"))))
+    Map(
+      acme -> List(
+        PermissionRule(PolicyClaim("roles"), "databases-team", api, scopes("tickets:read", "comments:write"))
+      )
+    )
 
-  def wip(differentiatingClaim: Option[DifferentiatingClaim] = None, key: ECKey = wipKey): WorkloadIdentityProvider[IO] =
+  def wip(
+      differentiatingClaim: Option[DifferentiatingClaim] = None,
+      key: ECKey = wipKey
+  ): WorkloadIdentityProvider[IO] =
     new WorkloadIdentityProvider[IO](wipIssuer, key, differentiatingClaim = differentiatingClaim)
 
   def endpoint(
@@ -87,7 +95,7 @@ object Fixtures {
       typ: Option[String] = Some(Wag.MediaType),
       header: JWSHeader.Builder => JWSHeader.Builder = identity
   ): String = {
-    val base = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.getKeyID)
+    val base  = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.getKeyID)
     val typed = typ.fold(base)(t => base.`type`(new JOSEObjectType(t)))
     val jwt   = new SignedJWT(header(typed).build(), claimSet)
     jwt.sign(new ECDSASigner(key))

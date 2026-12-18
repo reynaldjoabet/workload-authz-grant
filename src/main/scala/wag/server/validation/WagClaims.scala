@@ -7,6 +7,7 @@ import scala.jdk.CollectionConverters.*
 import wag.model.*
 import wag.server.agent.AgentKey
 import wag.server.registration.WipRegistration
+
 /** The checked contents of a WAG. */
 final case class WagClaims(
     issuer: IssuerId,
@@ -20,8 +21,8 @@ final case class WagClaims(
     private val raw: JWTClaimsSet
 ) {
 
-  /** A claim for authorization policy. [[PolicyClaim]] cannot name `nickname`, which MUST NOT
-    * be used in authorization decisions (section 10).
+  /** A claim for authorization policy. [[PolicyClaim]] cannot name `nickname`, which MUST NOT be used in authorization
+    * decisions (section 10).
     */
   def policyClaim(name: PolicyClaim): Option[AnyRef] = Option(raw.getClaim(name.value))
 

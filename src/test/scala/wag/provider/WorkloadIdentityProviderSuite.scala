@@ -20,7 +20,13 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
 
   test("a minted WAG has the header and claims of section 5.1") {
     wip(Some(DifferentiatingClaim(ClaimName("tenant"), "acme")))
-      .mint(agentId, asIssuer, scopes("tickets:read", "comments:write"), Some(Nickname("Database Migration helper")), roles)
+      .mint(
+        agentId,
+        asIssuer,
+        scopes("tickets:read", "comments:write"),
+        Some(Nickname("Database Migration helper")),
+        roles
+      )
       .map { s =>
         val jwt = SignedJWT.parse(s)
         val h   = jwt.getHeader
@@ -49,14 +55,18 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
   }
 
   test("nickname is kept to 64 characters by its type") {
-    assert(compileErrors("Nickname(\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\")").nonEmpty) // 65
+    assert(
+      compileErrors("Nickname(\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\")").nonEmpty
+    ) // 65
     wip().mint(agentId, asIssuer, nickname = Some(Nickname.truncate("x" * 100))).map { s =>
       assertEquals(SignedJWT.parse(s).getJWTClaimsSet.getStringClaim("nickname").length, 64)
     }
   }
 
   test("extra claims cannot override the claims the profile defines") {
-    interceptIO[IllegalArgumentException](wip().mint(agentId, asIssuer, claims = Map(ClaimName("sub") -> "agent/other")))
+    interceptIO[IllegalArgumentException](
+      wip().mint(agentId, asIssuer, claims = Map(ClaimName("sub") -> "agent/other"))
+    )
   }
 
   test("only public keys are published") {

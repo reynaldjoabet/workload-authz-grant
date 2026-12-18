@@ -6,6 +6,7 @@ import java.time.Instant
 
 import wag.model.*
 import wag.server.registration.WipRegistration
+
 /** What the AS knows about an Agent it has seen. `nickname` is for display only. */
 final case class AgentRecord(
     key: AgentKey,
@@ -19,8 +20,8 @@ final case class AgentLimitReached(registration: RegistrationId)
 
 /** Agents the AS has accepted.
   *
-  * Agents are accepted on first assertion, with no registration (section 6.2.1). That lets a
-  * Platform grow this state without AS action, so a registration can cap it (section 10).
+  * Agents are accepted on first assertion, with no registration (section 6.2.1). That lets a Platform grow this state
+  * without AS action, so a registration can cap it (section 10).
   */
 trait AgentDirectory[F[_]] {
   def observe(

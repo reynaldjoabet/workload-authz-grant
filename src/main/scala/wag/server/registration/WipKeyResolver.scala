@@ -13,18 +13,19 @@ import org.http4s.{MediaType, Method, Request, Uri}
 import scala.concurrent.duration.*
 
 import wag.model.*
+
 /** Finds the verification keys of a registered WIP (section 6.1).
   *
-  * Keys only ever come from the registration. Nothing in an assertion (jku, jwk, x5u) is used to
-  * locate or supply a key (RFC 8725 sections 3.8 and 3.10).
+  * Keys only ever come from the registration. Nothing in an assertion (jku, jwk, x5u) is used to locate or supply a key
+  * (RFC 8725 sections 3.8 and 3.10).
   */
 trait WipKeyResolver[F[_]] {
 
   /** The registration's current keys, cached where they are fetched. */
   def keysFor(reg: WipRegistration): F[Either[String, JWKSet]]
 
-  /** Fetch again, e.g. because no key matched the assertion's `kid` after a rotation. May
-    * return the cached set if it was fetched very recently.
+  /** Fetch again, e.g. because no key matched the assertion's `kid` after a rotation. May return the cached set if it
+    * was fetched very recently.
     */
   def refresh(reg: WipRegistration): F[Either[String, JWKSet]]
 }
@@ -45,8 +46,8 @@ object WipKeyResolver {
     * @param ttl
     *   how long fetched keys are used before fetching again
     * @param minRefreshInterval
-    *   [[WipKeyResolver.refresh]] does not fetch more often than this, so unknown `kid`s cannot
-    *   make the AS hammer the WIP
+    *   [[WipKeyResolver.refresh]] does not fetch more often than this, so unknown `kid`s cannot make the AS hammer the
+    *   WIP
     */
   def http[F[_]: Async](
       client: Client[F],
@@ -95,11 +96,11 @@ private final class HttpWipKeyResolver[F[_]: Async](
 
   private def cached(reg: WipRegistration, maxAge: FiniteDuration): F[Either[String, JWKSet]] =
     for {
-      now   <- Clock[F].realTimeInstant
-      entry <- cache.get.map(_.get(reg.id))
+      now    <- Clock[F].realTimeInstant
+      entry  <- cache.get.map(_.get(reg.id))
       result <- entry match {
         case Some(c) if c.fetchedAt.plusMillis(maxAge.toMillis).isAfter(now) => c.keys.asRight[String].pure[F]
-        case _ =>
+        case _                                                               =>
           fetch(reg).flatTap {
             case Right(keys) => cache.update(_.updated(reg.id, Cached(keys, now)))
             case Left(_)     => Async[F].unit
@@ -109,8 +110,8 @@ private final class HttpWipKeyResolver[F[_]: Async](
 
   private def fetch(reg: WipRegistration): F[Either[String, JWKSet]] =
     reg.keys match {
-      case KeySource.Jwks(set)    => set.asRight[String].pure[F]
-      case KeySource.JwksUrl(uri) => fetchJwks(uri.value)
+      case KeySource.Jwks(set)      => set.asRight[String].pure[F]
+      case KeySource.JwksUrl(uri)   => fetchJwks(uri.value)
       case KeySource.IssuerMetadata =>
         getString(rfc8414MetadataUrl(reg.issuer))
           .flatMap {
@@ -146,7 +147,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
 
   private def getString(url: String): F[Either[String, String]] =
     Uri.fromString(url) match {
-      case Left(e) => s"bad URL $url: ${e.message}".asLeft[String].pure[F]
+      case Left(e)    => s"bad URL $url: ${e.message}".asLeft[String].pure[F]
       case Right(uri) =>
         val req = Request[F](Method.GET, uri).putHeaders(Accept(MediaType.application.json))
         client

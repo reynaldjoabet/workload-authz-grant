@@ -17,6 +17,7 @@ import wag.model.*
 import wag.server.AuthorizationServerConfig
 import wag.server.agent.AgentDirectory
 import wag.server.registration.{WipKeyResolver, WipRegistration, WipRegistrations}
+
 /** Checks a WAG the way an AS must (section 5.1 and section 6.1). */
 final class WagValidator[F[_]: Sync](
     config: AuthorizationServerConfig,
@@ -38,7 +39,7 @@ final class WagValidator[F[_]: Sync](
       _      <- EitherT.fromEither[F](checkAlgorithm(jwt.getHeader))
       _      <- verifySignature(jwt, reg)
       claims <- EitherT.fromEither[F](checkClaims(reg, raw, now))
-      _ <- EitherT(replay.firstUse(reg.id, claims.jwtId, claims.expiresAt, now).map { fresh =>
+      _      <- EitherT(replay.firstUse(reg.id, claims.jwtId, claims.expiresAt, now).map { fresh =>
         Either.cond(fresh, (), WagError.Replayed)
       })
       record <- EitherT(agents.observe(reg, claims.subject, claims.nickname, now))
@@ -68,7 +69,7 @@ final class WagValidator[F[_]: Sync](
   /** `typ` compared as in RFC 7515 section 4.1.9: case-insensitive, "application/" optional. */
   private def checkType(header: JWSHeader): Either[WagError, Unit] = {
     val found = Option(header.getType).map(_.getType)
-    val ok = found.exists { t =>
+    val ok    = found.exists { t =>
       val lower = t.toLowerCase(Locale.ROOT)
       val full  = if (lower.contains("/")) lower else s"application/$lower"
       full == s"application/${Wag.MediaType}"
@@ -83,8 +84,8 @@ final class WagValidator[F[_]: Sync](
       WagError.DisallowedAlgorithm(header.getAlgorithm.getName)
     )
 
-  /** Only keys of the matched registration's issuer are used (section 6.1). If no key matches,
-    * the WIP may have rotated keys: refresh once and try again.
+  /** Only keys of the matched registration's issuer are used (section 6.1). If no key matches, the WIP may have rotated
+    * keys: refresh once and try again.
     */
   private def verifySignature(jwt: SignedJWT, reg: WipRegistration): Result[Unit] = {
     def attempt(set: JWKSet): Option[Either[WagError, Unit]] = {
@@ -98,7 +99,7 @@ final class WagValidator[F[_]: Sync](
     EitherT(keys.keysFor(reg)).leftMap(WagError.KeysUnavailable(_)).flatMap { set =>
       attempt(set) match {
         case Some(result) => EitherT.fromEither[F](result)
-        case None =>
+        case None         =>
           EitherT(keys.refresh(reg)).leftMap(WagError.KeysUnavailable(_)).flatMap { fresh =>
             EitherT.fromEither[F](attempt(fresh).getOrElse(Left(WagError.NoMatchingKey)))
           }
@@ -106,8 +107,8 @@ final class WagValidator[F[_]: Sync](
     }
   }
 
-  /** Keys selected by the header's `alg`, `kid` and the like. The selector only filters the
-    * registered set; it never fetches or trusts key material named in the header.
+  /** Keys selected by the header's `alg`, `kid` and the like. The selector only filters the registered set; it never
+    * fetches or trusts key material named in the header.
     */
   private def candidateKeys(header: JWSHeader, set: JWKSet): List[JWK] =
     Option(JWKMatcher.forJWSHeader(header)) match {
@@ -128,7 +129,7 @@ final class WagValidator[F[_]: Sync](
       c: JWTClaimsSet,
       now: Instant
   ): Either[WagError, WagClaims] = {
-    val skew = config.clockSkew.toMillis
+    val skew                    = config.clockSkew.toMillis
     def invalid(reason: String) = WagError.InvalidClaims(reason)
 
     for {
@@ -144,14 +145,14 @@ final class WagValidator[F[_]: Sync](
       _   <- Either.cond(now.isBefore(exp.plusMillis(skew)), (), WagError.Expired)
       _   <- Either.cond(!iat.isAfter(now.plusMillis(skew)), (), invalid("iat is in the future"))
       _   <- Either.cond(exp.isAfter(iat), (), invalid("exp is not after iat"))
-      _ <- Either.cond(
+      _   <- Either.cond(
         !exp.isAfter(iat.plusMillis(config.maxAssertionLifetime.toMillis)),
         (),
         invalid(s"assertion lifetime exceeds ${config.maxAssertionLifetime}")
       )
       _ <- Option(c.getNotBeforeTime).map(_.toInstant) match {
         case Some(nbf) if nbf.isAfter(now.plusMillis(skew)) => Left(invalid("nbf is in the future"))
-        case _                                             => Right(())
+        case _                                              => Right(())
       }
       jti      <- Option(c.getJWTID).filter(_.nonEmpty).toRight(invalid("jti is missing"))
       scopeStr <- stringClaim(c, "scope")

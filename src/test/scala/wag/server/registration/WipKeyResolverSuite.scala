@@ -33,11 +33,15 @@ class WipKeyResolverSuite extends CatsEffectSuite {
       "issuer"   -> Json.fromString(metadataIssuer),
       "jwks_uri" -> Json.fromString(s"${wipIssuer.value}/jwks")
     )
-    Client.fromHttpApp[IO](HttpRoutes.of[IO] {
-      case GET -> Root / ".well-known" / "oauth-authorization-server" if !oidcOnly => Ok(metadata)
-      case GET -> Root / ".well-known" / "openid-configuration"                   => Ok(metadata)
-      case GET -> Root / "jwks"                                                   => keys.get.flatMap(k => Ok(k.toString))
-    }.orNotFound)
+    Client.fromHttpApp[IO](
+      HttpRoutes
+        .of[IO] {
+          case GET -> Root / ".well-known" / "oauth-authorization-server" if !oidcOnly => Ok(metadata)
+          case GET -> Root / ".well-known" / "openid-configuration"                    => Ok(metadata)
+          case GET -> Root / "jwks" => keys.get.flatMap(k => Ok(k.toString))
+        }
+        .orNotFound
+    )
   }
 
   private def endpointWith(client: Client[IO], minRefresh: FiniteDuration = 30.seconds) =
@@ -51,7 +55,10 @@ class WipKeyResolverSuite extends CatsEffectSuite {
       WipKeyResolver.rfc8414MetadataUrl(withPath),
       "https://platform.example/.well-known/oauth-authorization-server/tenants/acme"
     )
-    assertEquals(WipKeyResolver.rfc8414MetadataUrl(wipIssuer), s"${wipIssuer.value}/.well-known/oauth-authorization-server")
+    assertEquals(
+      WipKeyResolver.rfc8414MetadataUrl(wipIssuer),
+      s"${wipIssuer.value}/.well-known/oauth-authorization-server"
+    )
     assertEquals(WipKeyResolver.oidcMetadataUrl(withPath), s"${withPath.value}/.well-known/openid-configuration")
   }
 

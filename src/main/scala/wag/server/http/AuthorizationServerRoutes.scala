@@ -9,6 +9,7 @@ import org.http4s.{HttpRoutes, Method, Response, Status, Uri, UrlForm}
 
 import wag.model.ScopeToken
 import wag.server.token.{OAuthError, TokenEndpoint, TokenResponse}
+
 /** `POST /token` and `GET /.well-known/oauth-authorization-server`. */
 object AuthorizationServerRoutes {
 

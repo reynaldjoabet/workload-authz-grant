@@ -51,7 +51,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
 
   test("each new agent is accepted on first assertion, with no AS-side setup") {
     for {
-      ep <- endpoint()
+      ep      <- endpoint()
       results <- List("agent/a", "agent/b", "agent/c").traverse { sub =>
         wip().mint(AgentId.applyUnsafe(sub), asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
       }
@@ -59,7 +59,8 @@ class TokenEndpointSuite extends CatsEffectSuite {
   }
 
   test("the access token never outlives the WAG") {
-    val shortLived = new WorkloadIdentityProvider[IO](wipIssuer, wipKey, lifetime = scala.concurrent.duration.Duration(20, "s"))
+    val shortLived =
+      new WorkloadIdentityProvider[IO](wipIssuer, wipKey, lifetime = scala.concurrent.duration.Duration(20, "s"))
     for {
       ep  <- endpoint()
       wag <- shortLived.mint(agentId, asIssuer, claims = roles)
@@ -146,7 +147,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
   }
 
   test("missing sub, jti or exp are refused") {
-    val now = Instant.now()
+    val now    = Instant.now()
     val broken = List(
       new JWTClaimsSet.Builder(claims(now).build()).subject(null).build(),
       new JWTClaimsSet.Builder(claims(now).build()).jwtID(null).build(),
@@ -186,14 +187,16 @@ class TokenEndpointSuite extends CatsEffectSuite {
   }
 
   test("only disallowed scopes give invalid_scope") {
-    endpoint().flatMap(ep => mint(scopes("admin")).flatMap(w => ep.handle(form(w)))).map(r => expectError(r, "invalid_scope"))
+    endpoint()
+      .flatMap(ep => mint(scopes("admin")).flatMap(w => ep.handle(form(w))))
+      .map(r => expectError(r, "invalid_scope"))
   }
 
   test("a scope request parameter can only narrow the asserted scopes") {
     for {
-      ep  <- endpoint()
-      a   <- mint(scopes("tickets:read", "comments:write")).flatMap(w => ep.handle(form(w, "scope" -> "tickets:read")))
-      b   <- mint(scopes("tickets:read")).flatMap(w => ep.handle(form(w, "scope" -> "comments:write")))
+      ep <- endpoint()
+      a  <- mint(scopes("tickets:read", "comments:write")).flatMap(w => ep.handle(form(w, "scope" -> "tickets:read")))
+      b  <- mint(scopes("tickets:read")).flatMap(w => ep.handle(form(w, "scope" -> "comments:write")))
     } yield {
       assertEquals(tokenOf(a).scope, scopes("tickets:read"))
       expectError(b, "invalid_scope")
@@ -201,12 +204,14 @@ class TokenEndpointSuite extends CatsEffectSuite {
   }
 
   test("an unknown resource gives invalid_target") {
-    endpoint().flatMap(ep => mint().flatMap(w => ep.handle(form(w, "resource" -> "https://logs.saas.example/"))))
+    endpoint()
+      .flatMap(ep => mint().flatMap(w => ep.handle(form(w, "resource" -> "https://logs.saas.example/"))))
       .map(r => expectError(r, "invalid_target"))
   }
 
   test("the AS may require the resource parameter") {
-    endpoint(cfg = config.copy(requireResource = true)).flatMap(ep => mint().flatMap(w => ep.handle(form(w))))
+    endpoint(cfg = config.copy(requireResource = true))
+      .flatMap(ep => mint().flatMap(w => ep.handle(form(w))))
       .map(r => expectError(r, "invalid_target"))
   }
 
@@ -241,17 +246,27 @@ class TokenEndpointSuite extends CatsEffectSuite {
   test("WIPs sharing an issuer id are told apart by the tenant claim") {
     val acmeT  = DifferentiatingClaim(ClaimName("tenant"), "acme")
     val globex = RegistrationId("globex")
-    val regs = WipRegistrations.unsafe(
+    val regs   = WipRegistrations.unsafe(
       acmeRegistration.copy(differentiatingClaim = Some(acmeT)),
-      WipRegistration(globex, wipIssuer, KeySource.Jwks(jwks(wipKey)), Some(DifferentiatingClaim(ClaimName("tenant"), "globex")))
+      WipRegistration(
+        globex,
+        wipIssuer,
+        KeySource.Jwks(jwks(wipKey)),
+        Some(DifferentiatingClaim(ClaimName("tenant"), "globex"))
+      )
     )
-    val globexRules = rules ++ Map(globex -> List(PermissionRule(PolicyClaim("roles"), "databases-team", api, scopes("tickets:read"))))
+    val globexRules =
+      rules ++ Map(globex -> List(PermissionRule(PolicyClaim("roles"), "databases-team", api, scopes("tickets:read"))))
     for {
       ep       <- endpoint(registrations = regs, policyRules = globexRules)
       asAcme   <- wip(Some(acmeT)).mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
-      asGlobex <- wip(Some(DifferentiatingClaim(ClaimName("tenant"), "globex"))).mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      asGlobex <- wip(Some(DifferentiatingClaim(ClaimName("tenant"), "globex")))
+        .mint(agentId, asIssuer, claims = roles)
+        .flatMap(w => ep.handle(form(w)))
       noTenant <- wip().mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
-      unknown  <- wip(Some(DifferentiatingClaim(ClaimName("tenant"), "initech"))).mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      unknown  <- wip(Some(DifferentiatingClaim(ClaimName("tenant"), "initech")))
+        .mint(agentId, asIssuer, claims = roles)
+        .flatMap(w => ep.handle(form(w)))
     } yield {
       // Same sub, two registrations: two different agents with different permissions.
       assertEquals(tokenOf(asAcme).scope, scopes("tickets:read", "comments:write"))
@@ -280,6 +295,8 @@ class TokenEndpointSuite extends CatsEffectSuite {
   }
 
   test("client_id is ignored: it carries no meaning for this grant") {
-    endpoint().flatMap(ep => mint().flatMap(w => ep.handle(form(w, "client_id" -> "whatever")))).map(r => expectToken(r))
+    endpoint()
+      .flatMap(ep => mint().flatMap(w => ep.handle(form(w, "client_id" -> "whatever"))))
+      .map(r => expectToken(r))
   }
 }
