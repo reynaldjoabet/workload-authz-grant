@@ -142,6 +142,124 @@ Two things to get right:
   tell the WIP which of them is asking.
 - **Short-lived, and accepted only by the WIP.** Anyone who steals it can get WAGs as that agent.
 
+### Why exchange the launch token?
+
+Because the launch token and the WAG usually do different jobs:
+
+| | Launch token | WAG |
+|---|---|---|
+| Says | "I'm this workload", to the Platform | "This is agent X", to an outside AS |
+| Accepted by (`aud`) | The WIP only | One specific AS |
+| Signed by | Often the cluster or cloud | The WIP, which the AS has registered |
+| Used | Each time the agent needs a WAG | Normally once |
+
+The examples below show two launch tokens, each followed by a WAG the WIP could issue for it. All
+are decoded, with made-up values, and the launch tokens are shortened.
+
+**Example 1: an agent in a Kubernetes pod.** The launch token is a projected service account token:
+
+```json
+{ "alg": "RS256", "kid": "cluster-key-1" }
+.
+{
+  "iss": "https://kubernetes.default.svc.cluster.local",
+  "sub": "system:serviceaccount:agents:db-migration",
+  "aud": [
+    "https://wip.example.com"
+  ],
+  "exp": 1785275280,
+  "iat": 1785271680,
+  "nbf": 1785271680,
+  "jti": "5b0c7e1e-2f5d-4a35-9d0b-0a6f3c1f8e21",
+  "kubernetes.io": {
+    "namespace": "agents",
+    "pod": {
+      "name": "db-migration-7f3d9",
+      "uid": "c1a6f0d2-8f0b-4b7e-a3c5-6d2e9b40f713"
+    },
+    "serviceaccount": {
+      "name": "db-migration",
+      "uid": "0e9d4b7a-51c3-4d0f-8a26-f7b1c3e5d908"
+    }
+  }
+}
+```
+
+The WIP looks up which agent runs in that pod and signs a WAG for one AS:
+
+```json
+{ "typ": "oauth-wag+jwt", "alg": "ES256", "kid": "wip-key-1" }
+.
+{
+  "iss": "https://wip.example.com",
+  "sub": "agent/7f3d9as3",
+  "aud": "https://as.saas.example",
+  "exp": 1785272000,
+  "iat": 1785271700,
+  "jti": "7d0f5a2b-93c8-4f0e-9c33-1b6a0e6d5f10",
+  "scope": "tickets:read comments:write"
+}
+```
+
+**Example 2: an agent in a GitHub Actions job.** The launch token is the job's OIDC token:
+
+```json
+{ "typ": "JWT", "alg": "RS256", "kid": "github-key-1" }
+.
+{
+  "iss": "https://token.actions.githubusercontent.com",
+  "sub": "repo:example-org/release-agent:ref:refs/heads/main",
+  "aud": "https://wip.example.com",
+  "exp": 1785271980,
+  "iat": 1785271680,
+  "nbf": 1785271680,
+  "jti": "a2f4c6d8-1b3e-4f5a-9c7d-2e4f6a8b0c1d",
+  "repository": "example-org/release-agent",
+  "ref": "refs/heads/main",
+  "run_id": "1234567890"
+}
+```
+
+The WIP maps that repository and branch to an agent and signs a WAG for a different AS:
+
+```json
+{ "typ": "oauth-wag+jwt", "alg": "ES256", "kid": "wip-key-1" }
+.
+{
+  "iss": "https://wip.example.com",
+  "sub": "agent/q81xk2pd",
+  "aud": "https://as.registry.example",
+  "exp": 1785272000,
+  "iat": 1785271700,
+  "jti": "e8b1d3f5-6a7c-4e9d-8b2f-4c6d8e0f1a3b",
+  "scope": "packages:publish"
+}
+```
+
+Neither launch token names an agent by its Agent Identifier; the WIP adds that. An AS that follows
+the draft would also reject both of them: the `typ` is missing or wrong, the `aud` is the WIP, and
+the issuer isn't one it has registered as a WIP. After the exchange, outside servers only need to
+trust the WIP, not the cluster or cloud behind it.
+
+### When the exchange can be skipped
+
+If the orchestrator is also the WIP, the token it provides at launch can simply *be* the WAG:
+
+1. The orchestrator starts the agent and gives it a WAG for the AS.
+2. The agent sends the WAG to the AS as `assertion` and gets an access token.
+
+That suits a short task with one known AS. Otherwise a single WAG from launch often isn't enough:
+
+- **It runs out.** A WAG lasts minutes and there is no refresh token, so the agent needs a new WAG
+  for each new access token. An AS may also refuse a reused `jti`, as this repository does.
+- **The AS may not be known yet.** Each WAG is for one AS, and an agent may only find out which APIs
+  it needs while it is working.
+- **The exchange is a checkpoint.** Each time, the WIP can check that the agent is still running and
+  still allowed, and refuse or narrow its access.
+
+A long-running agent needs its launch token renewed too. Kubernetes does this by updating the
+mounted file. A custom orchestrator has to provide its own way.
+
 ## Could the AS take the WAG through token exchange instead?
 
 Token exchange can technically carry a WAG. The draft registers
