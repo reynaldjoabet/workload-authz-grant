@@ -22,7 +22,7 @@ final class WipRegistrations private (all: List[WipRegistration]) {
   def matching(claims: JWTClaimsSet): List[WipRegistration] = {
     val iss = Option(claims.getIssuer)
     all.filter { reg =>
-      iss.contains(reg.issuer.value) && reg.differentiatingClaim.forall { t =>
+      iss.contains(reg.issuer) && reg.differentiatingClaim.forall { t =>
         stringClaim(claims, t.name).contains(t.value)
       }
     }

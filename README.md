@@ -30,6 +30,9 @@ replay protection, agent tracking, policy, token issuance, metadata and http4s r
   Token Exchange (RFC 8693), and where the two meet.
 - [docs/wag-in-codex.md](docs/wag-in-codex.md): how OpenAI's Codex gets WAGs through a company's
   broker, and what it would take to work with this library.
+- [docs/wag-in-agentgateway.md](docs/wag-in-agentgateway.md): how agentgateway gets and presents WAGs
+  for the workloads behind it, and what to match when this library is the AS. Ends with references on
+  WAG in general.
 
 ## Build and test
 
@@ -123,6 +126,7 @@ src/main/scala/wag/
 ├── Wag.scala                          identifiers fixed by the draft (typ, grant type, URIs)
 ├── model/                             types both sides share
 │   ├── RefinedTypes.scala             iron refined types: IssuerId, AgentId, JwtId, ...
+│   ├── VerificationKeys.scala         a JWK Set with no RSA key under 2048 bits
 │   ├── Constraints.scala              iron constraints for URLs and resource URIs
 │   └── DifferentiatingClaim.scala     claim + value that tell WIPs on one issuer apart
 ├── provider/                          the Platform side (section 5.1)
@@ -184,6 +188,8 @@ The draft leaves these to the implementation. Each one is configurable or replac
   (`maxAssertionLifetime`).
 - **Algorithms:** asymmetric only (RS, PS and ES families). Ed25519 is not supported, because
   Nimbus needs Tink for it.
+- **RSA key size:** keys under 2048 bits are never used, as RFC 7518 requires. A registration can't
+  hold one (`VerificationKeys`), and one in a fetched set is ignored.
 - **Keys unreachable:** returns `temporarily_unavailable` (503) rather than `invalid_grant`.
 - **`scope` request parameter:** can only narrow the scopes the WAG asserts.
 - **Access token format:** a signed JWT whose `sub` is `<registration>/<agent sub>`, with the

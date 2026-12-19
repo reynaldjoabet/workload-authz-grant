@@ -3,10 +3,12 @@ package wag.testkit
 import cats.effect.IO
 import com.nimbusds.jose.crypto.ECDSASigner
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator
-import com.nimbusds.jose.jwk.{Curve, ECKey, JWKSet}
+import com.nimbusds.jose.jwk.{Curve, ECKey, JWK, JWKSet, RSAKey}
 import com.nimbusds.jose.{JOSEObjectType, JWSAlgorithm, JWSHeader}
 import com.nimbusds.jwt.{JWTClaimsSet, SignedJWT}
 import io.github.iltotore.iron.*
+import java.security.KeyPairGenerator
+import java.security.interfaces.RSAPublicKey
 import java.time.Instant
 import java.util.{Date, UUID}
 import munit.Assertions.*
@@ -43,7 +45,17 @@ object Fixtures {
 
   def ecKey(kid: String): ECKey = new ECKeyGenerator(Curve.P_256).keyID(kid).generate()
 
-  def jwks(key: ECKey): JWKSet = new JWKSet(key.toPublicJWK)
+  def jwks(key: JWK): VerificationKeys = VerificationKeys.applyUnsafe(new JWKSet(key.toPublicJWK))
+
+  /** Any size, including ones the JWT library's own generator refuses. */
+  def rsaKey(kid: String, bits: Int): RSAKey = {
+    val gen = KeyPairGenerator.getInstance("RSA")
+    gen.initialize(bits)
+    gen.generateKeyPair().getPublic match {
+      case k: RSAPublicKey => new RSAKey.Builder(k).keyID(kid).build()
+      case other           => fail(s"not an RSA key: $other")
+    }
+  }
 
   val acmeRegistration: WipRegistration = WipRegistration(acme, wipIssuer, KeySource.Jwks(jwks(wipKey)))
 

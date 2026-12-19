@@ -1,14 +1,12 @@
 package wag.server.registration
 
-import com.nimbusds.jose.jwk.JWKSet
-
 import wag.model.*
 
 /** Where the AS gets the WIP's verification keys (section 6.1). */
 enum KeySource {
 
   /** A JWK Set entered directly by the administrator. */
-  case Jwks(keys: JWKSet)
+  case Jwks(keys: VerificationKeys)
 
   /** A JWK Set URL that the AS fetches over HTTPS. */
   case JwksUrl(uri: HttpsUrl)

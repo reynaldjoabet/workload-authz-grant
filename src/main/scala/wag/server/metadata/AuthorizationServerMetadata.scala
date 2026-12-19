@@ -13,7 +13,7 @@ object AuthorizationServerMetadata {
   def json(config: AuthorizationServerConfig, jwksUri: Option[String] = None): Json =
     Json.fromFields(
       List(
-        "issuer"                                 -> Json.fromString(config.issuer.value),
+        "issuer"                                 -> Json.fromString(config.issuer),
         "token_endpoint"                         -> Json.fromString(config.tokenEndpoint.value),
         "grant_types_supported"                  -> Json.arr(Json.fromString(Wag.GrantType)),
         "authorization_grant_profiles_supported" -> Json.arr(Json.fromString(Wag.GrantProfile))

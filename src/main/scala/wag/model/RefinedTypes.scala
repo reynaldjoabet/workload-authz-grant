@@ -4,10 +4,10 @@ import io.github.iltotore.iron.*
 import io.github.iltotore.iron.constraint.all.*
 
 /** The issuer identifier of a WIP or an AS. Compared to `iss` and `aud` by simple string comparison, so it is kept
-  * exactly as written.
+  * exactly as written. A subtype of `String`, so it can be used wherever a `String` is expected.
   */
 type IssuerId = IssuerId.T
-object IssuerId extends RefinedType[String, IssuerUrlConstraint] {
+object IssuerId extends RefinedSubtype[String, IssuerUrlConstraint] {
   given CanEqual[T, T] = CanEqual.derived
 }
 

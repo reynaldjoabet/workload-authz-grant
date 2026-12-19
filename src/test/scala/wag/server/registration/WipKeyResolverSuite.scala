@@ -9,6 +9,7 @@ import org.http4s.client.Client
 import org.http4s.dsl.io.*
 import org.http4s.{HttpRoutes, Method, Uri}
 import scala.concurrent.duration.*
+import scala.jdk.CollectionConverters.*
 
 import wag.Wag
 import wag.model.*
@@ -107,5 +108,19 @@ class WipKeyResolverSuite extends CatsEffectSuite {
         .issueWag(agentId, asIssuer, claims = roles)
         .flatMap(w => ep.handle(form(w)))
     } yield expectError(res, "invalid_grant")
+  }
+
+  test("a weak RSA key in a fetched set is ignored, and the other keys still work") {
+    for {
+      keys  <- Ref.of[IO, JWKSet](new JWKSet(List(rsaKey("weak", 1024), wipKey.toPublicJWK).asJava))
+      mixed <- endpointWith(platform(keys))
+      ok    <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => mixed.handle(form(w)))
+      _     <- keys.set(new JWKSet(rsaKey("weak", 1024)))
+      none  <- endpointWith(platform(keys))
+      res   <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => none.handle(form(w)))
+    } yield {
+      expectToken(ok)
+      expectError(res, "temporarily_unavailable")
+    }
   }
 }

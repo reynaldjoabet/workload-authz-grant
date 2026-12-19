@@ -42,11 +42,11 @@ final class WorkloadIdentityProvider[F[_]: Sync](
       .build()
 
   /** The public keys, to publish at the JWK Set URL or `jwks_uri`. */
-  def publicJwks: JWKSet = new JWKSet(signingKey.toPublicJWK)
+  def publicJwks: VerificationKeys = VerificationKeys.applyUnsafe(new JWKSet(signingKey.toPublicJWK))
 
   /** Issuer metadata for authorization servers that use [[KeySource.IssuerMetadata]]. */
   def metadata(jwksUri: HttpsUrl): Json =
-    Json.obj("issuer" -> Json.fromString(issuer.value), "jwks_uri" -> Json.fromString(jwksUri.value))
+    Json.obj("issuer" -> Json.fromString(issuer), "jwks_uri" -> Json.fromString(jwksUri.value))
 
   /** A WAG naming `agent`, for the AS whose issuer id is `audience`.
     *
@@ -76,9 +76,9 @@ final class WorkloadIdentityProvider[F[_]: Sync](
         else
           Sync[F].delay {
             val base = new JWTClaimsSet.Builder()
-              .issuer(issuer.value)
+              .issuer(issuer)
               .subject(agent.value)
-              .audience(audience.value)
+              .audience(audience)
               .issueTime(Date.from(now))
               .expirationTime(Date.from(expiresAt))
               .jwtID(UUID.randomUUID().toString)

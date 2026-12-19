@@ -47,9 +47,9 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
       val exp    = if (capped.isAfter(now)) capped else now.plusSeconds(1)
       Sync[F].delay {
         val builder = new JWTClaimsSet.Builder()
-          .issuer(config.issuer.value)
+          .issuer(config.issuer)
           .subject(wag.agent.toString)
-          .claim("wip_iss", wag.claims.issuer.value)
+          .claim("wip_iss", wag.claims.issuer)
           .claim("agent_sub", wag.claims.subject.value)
           .issueTime(Date.from(now))
           .expirationTime(Date.from(exp))

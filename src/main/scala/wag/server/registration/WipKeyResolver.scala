@@ -22,23 +22,23 @@ import wag.model.*
 trait WipKeyResolver[F[_]] {
 
   /** The registration's current keys, cached where they are fetched. */
-  def keysFor(reg: WipRegistration): F[Either[String, JWKSet]]
+  def keysFor(reg: WipRegistration): F[Either[String, VerificationKeys]]
 
   /** Fetch again, e.g. because no key matched the assertion's `kid` after a rotation. May return the cached set if it
     * was fetched very recently.
     */
-  def refresh(reg: WipRegistration): F[Either[String, JWKSet]]
+  def refresh(reg: WipRegistration): F[Either[String, VerificationKeys]]
 }
 
 object WipKeyResolver {
 
   /** Supports only [[KeySource.Jwks]], for tests and setups with hand-entered keys. */
   def static[F[_]: Applicative]: WipKeyResolver[F] = new WipKeyResolver[F] {
-    def keysFor(reg: WipRegistration): F[Either[String, JWKSet]] = reg.keySource match {
+    def keysFor(reg: WipRegistration): F[Either[String, VerificationKeys]] = reg.keySource match {
       case KeySource.Jwks(set) => set.asRight[String].pure[F]
-      case other               => s"${reg.id}: key source $other needs an HTTP resolver".asLeft[JWKSet].pure[F]
+      case other => s"${reg.id}: key source $other needs an HTTP resolver".asLeft[VerificationKeys].pure[F]
     }
-    def refresh(reg: WipRegistration): F[Either[String, JWKSet]] = keysFor(reg)
+    def refresh(reg: WipRegistration): F[Either[String, VerificationKeys]] = keysFor(reg)
   }
 
   /** Fetches JWK Set URLs and issuer metadata over HTTPS, with a cache.
@@ -59,18 +59,18 @@ object WipKeyResolver {
       new HttpWipKeyResolver[F](client, cache, ttl, minRefreshInterval, maxBodyBytes)
     }
 
-  private[wag] final case class Cached(keys: JWKSet, fetchedAt: Instant)
+  private[wag] final case class Cached(keys: VerificationKeys, fetchedAt: Instant)
 
   /** RFC 8414 section 3: the well-known segment goes between the host and the issuer's path. */
   private[wag] def rfc8414MetadataUrl(issuer: IssuerId): String = {
-    val uri  = new URI(issuer.value)
+    val uri  = new URI(issuer)
     val path = Option(uri.getRawPath).filterNot(p => p.isEmpty || p == "/").getOrElse("")
     s"https://${uri.getRawAuthority}/.well-known/oauth-authorization-server$path"
   }
 
   /** OpenID Connect Discovery: the well-known segment is appended to the issuer. */
   private[wag] def oidcMetadataUrl(issuer: IssuerId): String =
-    issuer.value.stripSuffix("/") + "/.well-known/openid-configuration"
+    issuer.stripSuffix("/") + "/.well-known/openid-configuration"
 }
 
 private final class HttpWipKeyResolver[F[_]: Async](
@@ -82,19 +82,19 @@ private final class HttpWipKeyResolver[F[_]: Async](
 ) extends WipKeyResolver[F] {
   import WipKeyResolver.*
 
-  def keysFor(reg: WipRegistration): F[Either[String, JWKSet]] =
+  def keysFor(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     reg.keySource match {
       case KeySource.Jwks(set) => set.asRight[String].pure[F]
       case _                   => cached(reg, ttl)
     }
 
-  def refresh(reg: WipRegistration): F[Either[String, JWKSet]] =
+  def refresh(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     reg.keySource match {
       case KeySource.Jwks(set) => set.asRight[String].pure[F]
       case _                   => cached(reg, minRefreshInterval)
     }
 
-  private def cached(reg: WipRegistration, maxAge: FiniteDuration): F[Either[String, JWKSet]] =
+  private def cached(reg: WipRegistration, maxAge: FiniteDuration): F[Either[String, VerificationKeys]] =
     for {
       now    <- Clock[F].realTimeInstant
       entry  <- cache.get.map(_.get(reg.id))
@@ -108,7 +108,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
       }
     } yield result
 
-  private def fetch(reg: WipRegistration): F[Either[String, JWKSet]] =
+  private def fetch(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     reg.keySource match {
       case KeySource.Jwks(set)      => set.asRight[String].pure[F]
       case KeySource.JwksUrl(uri)   => fetchJwks(uri.value)
@@ -119,10 +119,10 @@ private final class HttpWipKeyResolver[F[_]: Async](
             case Left(_)     => getString(oidcMetadataUrl(reg.issuer))
           }
           .flatMap {
-            case Left(e)     => e.asLeft[JWKSet].pure[F]
+            case Left(e)     => e.asLeft[VerificationKeys].pure[F]
             case Right(body) =>
               jwksUriFromMetadata(reg.issuer, body) match {
-                case Left(e)    => e.asLeft[JWKSet].pure[F]
+                case Left(e)    => e.asLeft[VerificationKeys].pure[F]
                 case Right(uri) => fetchJwks(uri)
               }
           }
@@ -133,16 +133,17 @@ private final class HttpWipKeyResolver[F[_]: Async](
     for {
       json <- parseJson(body).leftMap(e => s"issuer metadata is not JSON: ${e.getMessage}")
       iss  <- json.hcursor.get[String]("issuer").leftMap(_ => "issuer metadata has no issuer")
-      _    <- Either.cond(iss == issuer.value, (), s"metadata issuer $iss differs from registered $issuer")
+      _    <- Either.cond(iss == issuer, (), s"metadata issuer $iss differs from registered $issuer")
       raw  <- json.hcursor.get[String]("jwks_uri").leftMap(_ => "issuer metadata has no jwks_uri")
       uri  <- HttpsUrl.either(raw).leftMap(e => s"jwks_uri $raw: $e")
     } yield uri.value
 
-  private def fetchJwks(uri: String): F[Either[String, JWKSet]] =
+  private def fetchJwks(uri: String): F[Either[String, VerificationKeys]] =
     getString(uri).map(_.flatMap { body =>
       Either
         .catchNonFatal(JWKSet.parse(body))
         .leftMap(e => s"JWK Set at $uri does not parse: ${e.getMessage}")
+        .flatMap(set => VerificationKeys.dropWeak(set).leftMap(e => s"JWK Set at $uri: $e"))
     })
 
   private def getString(url: String): F[Either[String, String]] =

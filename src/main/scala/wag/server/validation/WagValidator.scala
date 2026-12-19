@@ -4,7 +4,7 @@ import cats.data.EitherT
 import cats.effect.{Clock, Sync}
 import cats.syntax.all.*
 import com.nimbusds.jose.crypto.{ECDSAVerifier, RSASSAVerifier}
-import com.nimbusds.jose.jwk.{ECKey, JWK, JWKMatcher, JWKSelector, JWKSet, RSAKey}
+import com.nimbusds.jose.jwk.{ECKey, JWK, JWKMatcher, JWKSelector, RSAKey}
 import com.nimbusds.jose.{JWSHeader, JWSVerifier}
 import com.nimbusds.jwt.{JWTClaimsSet, SignedJWT}
 import java.time.Instant
@@ -88,7 +88,7 @@ final class WagValidator[F[_]: Sync](
     * keys: refresh once and try again.
     */
   private def verifySignature(jwt: SignedJWT, reg: WipRegistration): Result[Unit] = {
-    def attempt(set: JWKSet): Option[Either[WagError, Unit]] = {
+    def attempt(set: VerificationKeys): Option[Either[WagError, Unit]] = {
       val candidates = candidateKeys(jwt.getHeader, set)
       if (candidates.isEmpty) None
       else if (candidates.exists(k => verifier(k).exists(v => Try(jwt.verify(v)).getOrElse(false))))
@@ -110,7 +110,7 @@ final class WagValidator[F[_]: Sync](
   /** Keys selected by the header's `alg`, `kid` and the like. The selector only filters the registered set; it never
     * fetches or trusts key material named in the header.
     */
-  private def candidateKeys(header: JWSHeader, set: JWKSet): List[JWK] =
+  private def candidateKeys(header: JWSHeader, set: VerificationKeys): List[JWK] =
     Option(JWKMatcher.forJWSHeader(header)) match {
       case None          => Nil
       case Some(matcher) => new JWKSelector(matcher).select(set).asScala.toList
@@ -162,7 +162,7 @@ final class WagValidator[F[_]: Sync](
   }
 
   private def acceptsAudience(aud: String): Boolean =
-    aud == config.issuer.value || (config.acceptTokenEndpointAsAudience && aud == config.tokenEndpoint.value)
+    aud == config.issuer || (config.acceptTokenEndpointAsAudience && aud == config.tokenEndpoint.value)
 
   private def stringClaim(c: JWTClaimsSet, name: String): Either[WagError, Option[String]] =
     Try(Option(c.getStringClaim(name))).toEither.leftMap(_ => WagError.InvalidClaims(s"$name must be a string"))
