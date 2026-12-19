@@ -14,7 +14,13 @@ import wag.model.*
 import wag.server.AuthorizationServerConfig
 import wag.server.policy.GrantedAccess
 import wag.server.validation.ValidatedWag
-final case class IssuedToken(value: String, expiresInSeconds: Long, scope: Set[ScopeToken])
+
+/** An access token. A bearer credential, so `toString` hides it; [[value]] is the token itself. */
+final case class AccessToken(value: String) derives CanEqual {
+  override def toString: String = "[redacted]"
+}
+
+final case class IssuedToken(value: AccessToken, expiresInSeconds: Long, scope: Set[ScopeToken])
 
 /** Mints the access token. Its format is the AS's business; the draft does not define it. */
 trait AccessTokenIssuer[F[_]] {
@@ -58,7 +64,7 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
         val claims = access.resource.fold(builder)(r => builder.audience(r.value)).build()
         val jwt    = new SignedJWT(header, claims)
         jwt.sign(signer)
-        IssuedToken(jwt.serialize(), secondsBetween(now, exp), access.scope)
+        IssuedToken(AccessToken(jwt.serialize()), secondsBetween(now, exp), access.scope)
       }
     }
 

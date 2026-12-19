@@ -66,7 +66,7 @@ class ReadmeExampleSuite extends CatsEffectSuite {
 
     program.map {
       case Right(token) => assertEquals(token.scope, Set(ScopeToken("tickets:read")))
-      case Left(error)  => fail(s"${error.error}: ${error.description}")
+      case Left(error)  => fail(s"${error.error.value}: ${error.description}")
     }
   }
 }

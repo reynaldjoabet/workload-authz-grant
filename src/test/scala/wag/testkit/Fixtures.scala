@@ -124,13 +124,13 @@ object Fixtures {
 
   def errorOf(result: Either[OAuthError, TokenResponse], code: String): OAuthError =
     result match {
-      case Left(e)  => assertEquals(e.error, code, e.description); e
+      case Left(e)  => assertEquals(e.error.value, code, e.description); e
       case Right(t) => fail(s"expected $code, got a token with scope ${t.scope}")
     }
 
   def tokenOf(result: Either[OAuthError, TokenResponse]): TokenResponse =
     result match {
       case Right(t) => t
-      case Left(e)  => fail(s"expected a token, got ${e.error}: ${e.description}")
+      case Left(e)  => fail(s"expected a token, got ${e.error.value}: ${e.description}")
     }
 }

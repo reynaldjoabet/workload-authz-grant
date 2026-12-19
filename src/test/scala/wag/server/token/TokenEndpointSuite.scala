@@ -45,7 +45,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
       assertEquals(t.scope, scopes("tickets:read", "comments:write"))
       assert(t.expiresIn > 0 && t.expiresIn <= 300, s"expires_in ${t.expiresIn}")
 
-      val at = SignedJWT.parse(t.accessToken)
+      val at = SignedJWT.parse(t.accessToken.value)
       assert(at.verify(new ECDSAVerifier(asKey.toPublicJWK)))
       val c = at.getJWTClaimsSet
       assertEquals(c.getIssuer, asIssuer.value)
@@ -308,5 +308,11 @@ class TokenEndpointSuite extends CatsEffectSuite {
     endpoint()
       .flatMap(ep => issueWag().flatMap(w => ep.handle(form(w, "client_id" -> "whatever"))))
       .map(r => expectToken(r))
+  }
+
+  test("an access token does not show up when its response is printed") {
+    val response = TokenResponse(AccessToken("secret-token"), 60, scopes("tickets:read"))
+    assert(!response.toString.contains("secret-token"))
+    assert(!IssuedToken(response.accessToken, 60, response.scope).toString.contains("secret-token"))
   }
 }

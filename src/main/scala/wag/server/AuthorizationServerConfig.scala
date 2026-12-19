@@ -30,7 +30,7 @@ final case class AuthorizationServerConfig(
     allowedAlgorithms: Set[JWSAlgorithm] = AuthorizationServerConfig.AsymmetricAlgorithms,
     accessTokenTtl: FiniteDuration = 5.minutes,
     requireResource: Boolean = false,
-    errorUri: Option[String] = None,
+    errorUri: Option[HttpsUrl] = None,
     maxAssertionBytes: ByteLimit = ByteLimit(16384)
 )
 

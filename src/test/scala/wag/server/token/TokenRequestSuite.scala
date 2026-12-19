@@ -18,7 +18,7 @@ class TokenRequestSuite extends FunSuite {
   }
 
   test("missing, repeated and malformed parameters are refused") {
-    def codeOf(f: Map[String, List[String]]): Option[String] = TokenRequest.fromForm(f).left.toOption.map(_.error)
+    def codeOf(f: Map[String, List[String]]): Option[String] = TokenRequest.fromForm(f).left.toOption.map(_.error.value)
     assertEquals(codeOf(Map("grant_type" -> List(Wag.GrantType))), Some("invalid_request"))
     assertEquals(codeOf(form("a.b.c", "assertion" -> "d.e.f")), Some("invalid_request"))
     assertEquals(codeOf(form("a.b.c").updated("grant_type", List("password"))), Some("unsupported_grant_type"))
@@ -30,7 +30,7 @@ class TokenRequestSuite extends FunSuite {
     List("not-a-jwt", "a.b", "a.b.", "a.b.c.d", "a.b.c d").foreach { bad =>
       TokenRequest.fromForm(form(bad)) match {
         case Left(e) =>
-          assertEquals(e.error, "invalid_grant")
+          assertEquals(e.error.value, "invalid_grant")
           assert(!e.description.contains(bad), e.description)
         case Right(_) => fail(s"accepted $bad")
       }

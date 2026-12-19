@@ -13,7 +13,7 @@ import wag.server.validation.{ReplayGuard, ValidatedWag, WagValidator}
 
 /** A successful token response. There is no refresh token: the AS MUST NOT issue one for this grant (section 5).
   */
-final case class TokenResponse(accessToken: String, expiresIn: Long, scope: Set[ScopeToken]) {
+final case class TokenResponse(accessToken: AccessToken, expiresIn: Long, scope: Set[ScopeToken]) {
   val tokenType: String = "Bearer"
 }
 
@@ -62,7 +62,7 @@ final class TokenEndpoint[F[_]: Sync](
         Either.cond(
           both.nonEmpty,
           both,
-          OAuthError("invalid_scope", "requested scope is outside the assertion's scope")
+          OAuthError(OAuthErrorCode.InvalidScope, "requested scope is outside the assertion's scope")
         )
     }
 
@@ -71,7 +71,7 @@ final class TokenEndpoint[F[_]: Sync](
     Either.cond(
       !config.requireResource || request.resource.isDefined,
       (),
-      OAuthError("invalid_target", "the resource parameter is required")
+      OAuthError(OAuthErrorCode.InvalidTarget, "the resource parameter is required")
     )
 }
 

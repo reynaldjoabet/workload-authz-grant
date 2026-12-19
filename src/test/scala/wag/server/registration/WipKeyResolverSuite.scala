@@ -53,14 +53,22 @@ class WipKeyResolverSuite extends CatsEffectSuite {
   test("metadata URLs follow RFC 8414 section 3 and OIDC Discovery") {
     val withPath = IssuerId.applyUnsafe("https://platform.example/tenants/acme")
     assertEquals(
-      WipKeyResolver.rfc8414MetadataUrl(withPath),
+      WipKeyResolver.rfc8414MetadataUrl(withPath).value: String,
       "https://platform.example/.well-known/oauth-authorization-server/tenants/acme"
     )
     assertEquals(
-      WipKeyResolver.rfc8414MetadataUrl(wipIssuer),
+      WipKeyResolver.rfc8414MetadataUrl(wipIssuer).value: String,
       s"${wipIssuer.value}/.well-known/oauth-authorization-server"
     )
-    assertEquals(WipKeyResolver.oidcMetadataUrl(withPath), s"${withPath.value}/.well-known/openid-configuration")
+    assertEquals(
+      WipKeyResolver.oidcMetadataUrl(withPath).value: String,
+      s"${withPath.value}/.well-known/openid-configuration"
+    )
+    // The URLs are built with `assume`, so check that they really pass the constraint.
+    List(withPath, wipIssuer, IssuerId.applyUnsafe("https://platform.example:8443/")).foreach { issuer =>
+      assert(HttpsUrl.either(WipKeyResolver.rfc8414MetadataUrl(issuer).value).isRight)
+      assert(HttpsUrl.either(WipKeyResolver.oidcMetadataUrl(issuer).value).isRight)
+    }
   }
 
   test("keys are found through issuer metadata and jwks_uri") {

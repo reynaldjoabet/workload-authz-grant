@@ -3,6 +3,8 @@ package wag.model
 import io.github.iltotore.iron.*
 import io.github.iltotore.iron.constraint.all.*
 
+// RefinedType needs `.value` to be used as a String, RefinedSubtype does not: see docs/refined-types.md.
+
 /** The issuer identifier of a WIP or an AS. Compared to `iss` and `aud` by simple string comparison, so it is kept
   * exactly as written. A subtype of `String`, so it can be used wherever a `String` is expected.
   */

@@ -62,15 +62,16 @@ object WipKeyResolver {
   private[wag] final case class Cached(keys: VerificationKeys, fetchedAt: Instant)
 
   /** RFC 8414 section 3: the well-known segment goes between the host and the issuer's path. */
-  private[wag] def rfc8414MetadataUrl(issuer: IssuerId): String = {
+  private[wag] def rfc8414MetadataUrl(issuer: IssuerId): HttpsUrl = {
     val uri  = new URI(issuer)
     val path = Option(uri.getRawPath).filterNot(p => p.isEmpty || p == "/").getOrElse("")
-    s"https://${uri.getRawAuthority}/.well-known/oauth-authorization-server$path"
+    // An IssuerId is an https URL without query or fragment, so adding to its path keeps it an HttpsUrl.
+    HttpsUrl.assume(s"https://${uri.getRawAuthority}/.well-known/oauth-authorization-server$path")
   }
 
   /** OpenID Connect Discovery: the well-known segment is appended to the issuer. */
-  private[wag] def oidcMetadataUrl(issuer: IssuerId): String =
-    issuer.stripSuffix("/") + "/.well-known/openid-configuration"
+  private[wag] def oidcMetadataUrl(issuer: IssuerId): HttpsUrl =
+    HttpsUrl.assume(issuer.stripSuffix("/") + "/.well-known/openid-configuration")
 }
 
 private final class HttpWipKeyResolver[F[_]: Async](
@@ -111,7 +112,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
   private def fetch(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     reg.keySource match {
       case KeySource.Jwks(set)      => set.asRight[String].pure[F]
-      case KeySource.JwksUrl(uri)   => fetchJwks(uri.value)
+      case KeySource.JwksUrl(uri)   => fetchJwks(uri)
       case KeySource.IssuerMetadata =>
         getString(rfc8414MetadataUrl(reg.issuer))
           .flatMap {
@@ -129,16 +130,16 @@ private final class HttpWipKeyResolver[F[_]: Async](
     }
 
   /** The metadata `issuer` MUST be identical to the registered issuer id (RFC 8414 section 3.3). */
-  private def jwksUriFromMetadata(issuer: IssuerId, body: String): Either[String, String] =
+  private def jwksUriFromMetadata(issuer: IssuerId, body: String): Either[String, HttpsUrl] =
     for {
       json <- parseJson(body).leftMap(e => s"issuer metadata is not JSON: ${e.getMessage}")
       iss  <- json.hcursor.get[String]("issuer").leftMap(_ => "issuer metadata has no issuer")
       _    <- Either.cond(iss == issuer, (), s"metadata issuer $iss differs from registered $issuer")
       raw  <- json.hcursor.get[String]("jwks_uri").leftMap(_ => "issuer metadata has no jwks_uri")
       uri  <- HttpsUrl.either(raw).leftMap(e => s"jwks_uri $raw: $e")
-    } yield uri.value
+    } yield uri
 
-  private def fetchJwks(uri: String): F[Either[String, VerificationKeys]] =
+  private def fetchJwks(uri: HttpsUrl): F[Either[String, VerificationKeys]] =
     getString(uri).map(_.flatMap { body =>
       Either
         .catchNonFatal(JWKSet.parse(body))
@@ -146,8 +147,8 @@ private final class HttpWipKeyResolver[F[_]: Async](
         .flatMap(set => VerificationKeys.dropWeak(set).leftMap(e => s"JWK Set at $uri: $e"))
     })
 
-  private def getString(url: String): F[Either[String, String]] =
-    Uri.fromString(url) match {
+  private def getString(url: HttpsUrl): F[Either[String, String]] =
+    Uri.fromString(url.value) match {
       case Left(e)    => s"bad URL $url: ${e.message}".asLeft[String].pure[F]
       case Right(uri) =>
         val req = Request[F](Method.GET, uri).putHeaders(Accept(MediaType.application.json))

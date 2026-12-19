@@ -1,0 +1,226 @@
+# Refined types: `RefinedType` and `RefinedSubtype`
+
+Most values in this library are text: issuer ids, agent ids, scopes, URLs. Each kind has its own type,
+built with [iron][iron], so the compiler can tell them apart. Iron offers two ways to define one, and
+this page explains the difference and when to use which.
+
+They are defined in [RefinedTypes.scala](../src/main/scala/wag/model/RefinedTypes.scala). The examples
+marked "error" are checked in
+[RefinedTypesSuite.scala](../src/test/scala/wag/model/RefinedTypesSuite.scala).
+
+## In short
+
+```scala
+object IssuerId extends RefinedSubtype[String, IssuerUrlConstraint] // is a String
+object AgentId  extends RefinedType[String, Not[Blank]]             // is not a String
+```
+
+- **Both** guarantee that the value was checked, and both stop you from mixing up two refined types.
+- **Only `RefinedType`** also stops you from using the value as a plain `String`, unless you write
+  `.value`.
+
+| From | To | `RefinedSubtype` (`IssuerId`) | `RefinedType` (`AgentId`) |
+|---|---|---|---|
+| A plain `String` | The refined type | Must be checked first | Must be checked first |
+| The refined type | Another refined type | Error | Error |
+| The refined type | A plain `String` | **Allowed** | **Needs `.value`** |
+
+## What both give you
+
+These examples use:
+
+```scala
+val issuer: IssuerId = IssuerId.applyUnsafe("https://as.saas.example")
+val agent: AgentId   = AgentId("agent/7f3d9as3")
+val text: String     = "https://as.saas.example"
+```
+
+**A plain `String` is refused, even if its content is valid.** It has to be checked first:
+
+```scala
+val i: IssuerId = text                 // error
+IssuerId.either(text)                  // Right(...)
+IssuerId.either("http://acme.example") // Left(...): not https
+```
+
+**One refined type can't stand in for another:**
+
+```scala
+val i: IssuerId = agent              // error
+val u: HttpsUrl = issuer             // error, although every issuer id is an https URL
+```
+
+**There is no cost at run time.** Both are ordinary `String`s once compiled, with no wrapper object.
+
+## Where they differ
+
+```scala
+// RefinedSubtype: an IssuerId is a String
+val s: String = issuer
+issuer.startsWith("https://")
+issuer == "https://as.saas.example"
+
+// RefinedType: an AgentId is not
+val s: String = agent                // error
+agent.startsWith("agent/")           // error
+agent == "agent/7f3d9as3"            // error, because of -language:strictEquality
+val s: String = agent.value          // fine
+```
+
+| | `RefinedSubtype` | `RefinedType` |
+|---|---|---|
+| Good for | Less clutter when calling libraries that take a `String`, such as Nimbus and Circe | Making every use as plain text visible as `.value` |
+| Risk | It can be passed by mistake to anything that takes a `String` | More code to write |
+
+## Why two subtypes of `String` can't be swapped
+
+`IssuerId` and `Assertion` are both subtypes of `String`, yet neither can be used as the other. Sharing
+a parent doesn't make two types the same: cats and dogs are both animals, but a cat isn't a dog.
+
+```text
+┌────────────────────────────────────┐
+│               String               │
+└────────────────────────────────────┘
+        ▲                     ▲
+        │                     │
+┌───────┴──────┐      ┌───────┴──────┐
+│   IssuerId   │      │  Assertion   │
+└──────────────┘      └──────────────┘
+```
+
+The compiler only goes **up** the arrows. Getting from `IssuerId` to `Assertion` would mean going up to
+`String` and back down, and not every `String` is an `Assertion`:
+
+```scala
+val text: String = issuer            // up: fine
+val a: Assertion = text              // down: error
+val a: Assertion = issuer            // sideways: error
+```
+
+### Where the new type comes from
+
+Each object defines its own **opaque type**. Simplified:
+
+```scala
+object IssuerId  { opaque type T <: String = String }
+object Assertion { opaque type T <: String = String }
+```
+
+| Part | Meaning |
+|---|---|
+| `opaque type T` | Creates a new type, different from every other |
+| `<: String` | Tells everyone that every `T` is a `String` |
+| `= String` | What it really is, known only inside that object |
+
+Outside these objects, the compiler knows that `IssuerId.T` and `Assertion.T` are each *a kind of*
+`String`, but not that both are *exactly* `String`. So it can't treat them as the same.
+
+`RefinedType` leaves out the `<: String` part. Nobody outside is told that the value is a `String`,
+which is why `.value` is needed.
+
+In iron's source, the type is `A :| C` ("an `A` that satisfies `C`") rather than plain `String`:
+
+```scala
+opaque type T = A :| C               // RefinedType
+opaque type T <: A :| C = A :| C     // RefinedSubtype
+```
+
+### A plain alias doesn't do this
+
+Without `opaque`, a type alias is only another name for the same type, so mixing two up compiles:
+
+```scala
+type IssuerId  = String
+type Assertion = String
+
+val a: Assertion = issuer            // compiles
+```
+
+## Which one to use
+
+- **`RefinedSubtype`** when the value is mostly handed to code that wants a `String`, and doing so by
+  mistake would do no harm. `IssuerId` is one: it is compared with `iss` and `aud`, which arrive as
+  plain strings.
+- **`RefinedType`** otherwise.
+
+The risk of a subtype depends on how many functions take a plain `String`. If `fetchJwks` took a
+`String`, then `fetchJwks(issuer)` would compile and fetch the wrong URL. It takes an `HttpsUrl`, so
+that mistake is an error. So the rule for our own functions is:
+
+> Don't take a `String` for a value that has a meaning. Give it a type.
+
+A `String` is right for text that hasn't been checked yet (`ScopeToken.parse`), for free text (error
+descriptions), and for values with no fixed format (`PermissionRule.value`).
+
+## Neither one hides a secret
+
+Both kinds print as the plain value, because at run time they are plain strings:
+
+```scala
+s"$issuer $agent"                    // "https://as.saas.example agent/7f3d9as3"
+```
+
+So a refined type doesn't keep a credential out of the logs. For that, use a class with its own
+`toString`:
+
+```scala
+final case class AccessToken(value: String) derives CanEqual {
+  override def toString: String = "[redacted]"
+}
+
+s"token: $token"                     // "token: [redacted]"
+```
+
+This also covers the classes that contain it: printing a whole `TokenResponse` or `IssuedToken` shows
+`[redacted]` for the token.
+
+There is little for iron to check here anyway. The server creates the access token itself, and its
+format is up to the `AccessTokenIssuer`: a signed JWT by default, but a random string would do too.
+
+### Why not an opaque type?
+
+Iron's types *are* opaque types, so writing one by hand has the same problem. `opaque` exists only
+while compiling. At run time the token is an ordinary `String` and prints like one:
+
+```scala
+opaque type AccessToken = String
+
+println(token)                       // the full token
+```
+
+An extension method doesn't fix it:
+
+```scala
+extension (t: AccessToken) def toString: String = "[redacted]"
+
+token.toString                       // still the full token
+```
+
+Every value already has a `toString`, and Scala prefers a built-in method over an extension. The
+compiler warns that this one "will never be selected". To change how a value prints, it has to be an
+object of its own at run time, which means a class. That costs one small object per token, far less
+than signing it.
+
+| | Separate type | Checks the content | Can hide itself when printed |
+|---|---|---|---|
+| `opaque type` | Yes | No, unless you write it | No |
+| iron: an opaque type plus checks | Yes | Yes | No |
+| `case class` | Yes | No, unless you add it | **Yes** |
+
+So: **iron to check a value, a class to hide it, and both if you need both.**
+
+`Assertion` needs both. It comes from outside, so iron checks its shape, and it is a credential, so
+`TokenRequest`, the class that carries it, hides it. An `Assertion` printed on its own still shows in
+full, so don't do that.
+
+## Fixed sets of values
+
+When only a few values are possible, use an `enum` instead. `OAuthErrorCode` lists the error codes the
+token endpoint can return, so a misspelled code doesn't compile:
+
+```scala
+OAuthError(OAuthErrorCode.InvalidGrant, "assertion has expired")
+OAuthErrorCode.InvalidGrant.value    // "invalid_grant", as it is sent
+```
+
+[iron]: https://github.com/Iltotore/iron

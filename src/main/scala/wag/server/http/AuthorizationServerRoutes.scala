@@ -45,7 +45,7 @@ object AuthorizationServerRoutes {
       .withEntity(
         Json.fromFields(
           List(
-            "access_token" -> Json.fromString(t.accessToken),
+            "access_token" -> Json.fromString(t.accessToken.value),
             "token_type"   -> Json.fromString(t.tokenType),
             "expires_in"   -> Json.fromLong(t.expiresIn),
             "scope"        -> Json.fromString(ScopeToken.render(t.scope))
@@ -58,8 +58,8 @@ object AuthorizationServerRoutes {
     Response[F](Status.fromInt(e.status).getOrElse(Status.BadRequest))
       .withEntity(
         Json.fromFields(
-          List("error" -> Json.fromString(e.error), "error_description" -> Json.fromString(e.description)) ++
-            e.uri.map(u => "error_uri" -> Json.fromString(u))
+          List("error" -> Json.fromString(e.error.value), "error_description" -> Json.fromString(e.description)) ++
+            e.uri.map(u => "error_uri" -> Json.fromString(u.value))
         )
       )
       .putHeaders("Cache-Control" -> "no-store")

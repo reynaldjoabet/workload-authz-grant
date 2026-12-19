@@ -45,15 +45,15 @@ object TokenRequest {
       scopeArg  <- optional(form, "scope")
       scope     <- scopeArg
         .traverse(ScopeToken.parse)
-        .leftMap(e => OAuthError("invalid_scope", s"malformed scope: $e"))
+        .leftMap(e => OAuthError(OAuthErrorCode.InvalidScope, s"malformed scope: $e"))
     } yield TokenRequest(assertion, resource, scope)
 
   private def resourceOf(form: Map[String, List[String]]): Either[OAuthError, Option[ResourceUri]] =
     form.getOrElse("resource", Nil) match {
       case Nil      => Right(None)
       case r :: Nil =>
-        ResourceUri.either(r).bimap(e => OAuthError("invalid_target", s"resource: $e"), Some(_))
-      case _ => Left(OAuthError("invalid_target", "only one resource per request is supported"))
+        ResourceUri.either(r).bimap(e => OAuthError(OAuthErrorCode.InvalidTarget, s"resource: $e"), Some(_))
+      case _ => Left(OAuthError(OAuthErrorCode.InvalidTarget, "only one resource per request is supported"))
     }
 
   // RFC 6749 section 3.2: request parameters MUST NOT be included more than once.

@@ -39,4 +39,36 @@ class RefinedTypesSuite extends FunSuite {
     assert(compileErrors("AgentId(\"\")").nonEmpty)
     assert(compileErrors("ScopeToken(\"two words\")").nonEmpty)
   }
+
+  // The examples in docs/refined-types.md.
+  private val issuer: IssuerId = IssuerId.applyUnsafe("https://as.saas.example")
+  private val agent: AgentId   = AgentId("agent/7f3d9as3")
+
+  test("a RefinedSubtype can be used as a String, a RefinedType needs .value") {
+    val issuerText: String = issuer
+    val agentText: String  = agent.value
+    assertEquals(issuerText, "https://as.saas.example")
+    assertEquals(agentText, "agent/7f3d9as3")
+    assert(issuer == "https://as.saas.example")
+    assert(issuer.startsWith("https://"))
+    assert(compileErrors("val s: String = agent").nonEmpty)
+    assert(compileErrors("agent == \"agent/7f3d9as3\"").nonEmpty)
+    assert(compileErrors("agent.startsWith(\"agent/\")").nonEmpty)
+  }
+
+  test("neither kind accepts an unchecked String or another refined type") {
+    val text = "https://as.saas.example"
+    assertEquals(text.length, 23)
+    assert(compileErrors("val i: IssuerId = text").nonEmpty)
+    assert(compileErrors("val a: AgentId = text").nonEmpty)
+    assert(compileErrors("val u: HttpsUrl = issuer").nonEmpty)
+    assert(compileErrors("val i: IssuerId = agent").nonEmpty)
+    // Two subtypes of String are still not each other.
+    assert(compileErrors("val a: Assertion = text").nonEmpty)
+    assert(compileErrors("val a: Assertion = issuer").nonEmpty)
+  }
+
+  test("both kinds print as the plain value") {
+    assertEquals(s"$issuer $agent", "https://as.saas.example agent/7f3d9as3")
+  }
 }
