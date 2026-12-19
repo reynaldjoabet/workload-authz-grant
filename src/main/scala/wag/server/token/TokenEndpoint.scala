@@ -53,15 +53,15 @@ final class TokenEndpoint[F[_]: Sync](
   private def requestedScope(
       wag: ValidatedWag,
       narrowed: Option[Set[ScopeToken]]
-  ): Either[OAuthError, Set[ScopeToken]] =
+  ): Either[OAuthError, Option[Set[ScopeToken]]] =
     (wag.claims.scope, narrowed) match {
-      case (asserted, None)                        => Right(asserted)
-      case (asserted, Some(n)) if asserted.isEmpty => Right(n)
-      case (asserted, Some(n))                     =>
+      case (asserted, None)          => Right(asserted)
+      case (None, Some(n))           => Right(Some(n))
+      case (Some(asserted), Some(n)) =>
         val both = asserted.intersect(n)
         Either.cond(
           both.nonEmpty,
-          both,
+          Some(both),
           OAuthError(OAuthErrorCode.InvalidScope, "requested scope is outside the assertion's scope")
         )
     }

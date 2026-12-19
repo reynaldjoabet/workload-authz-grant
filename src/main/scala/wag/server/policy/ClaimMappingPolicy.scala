@@ -12,14 +12,16 @@ import wag.server.validation.ValidatedWag
   */
 final case class PermissionRule(claim: PolicyClaimName, value: String, resource: ResourceUri, scopes: Set[ScopeToken])
 
-/** Maps WAG claims (e.g. `roles`) to permissions, per registration (section 6.2.1). */
+/** Maps WAG claims (e.g. `roles`) to permissions, per registration (section 6.2.1). If no scope was specified, the
+  * Agent gets every scope its rules allow.
+  */
 final class ClaimMappingPolicy[F[_]: Applicative](rules: Map[RegistrationId, List[PermissionRule]])
     extends AuthorizationPolicy[F] {
 
   def decide(
       wag: ValidatedWag,
       resource: Option[ResourceUri],
-      requested: Set[ScopeToken]
+      requested: Option[Set[ScopeToken]]
   ): F[Either[PolicyDenial, GrantedAccess]] = {
     val held = rules.getOrElse(wag.registration.id, Nil).filter { r =>
       wag.claims.stringValues(r.claim).contains(r.value)
@@ -39,8 +41,12 @@ final class ClaimMappingPolicy[F[_]: Applicative](rules: Map[RegistrationId, Lis
         target.flatMap { r =>
           val allowed = held.filter(_.resource == r).flatMap(_.scopes).toSet
           // The AS MAY grant a subset of what was asked for.
-          val granted = if (requested.isEmpty) allowed else requested.intersect(allowed)
-          Either.cond(granted.nonEmpty, GrantedAccess(granted, Some(r)), PolicyDenial.ScopeRefused(requested))
+          val granted = requested.fold(allowed)(_.intersect(allowed))
+          Either.cond(
+            granted.nonEmpty,
+            GrantedAccess(granted, Some(r)),
+            PolicyDenial.ScopeRefused(requested.getOrElse(Set.empty))
+          )
         }
       }
     decision.pure[F]

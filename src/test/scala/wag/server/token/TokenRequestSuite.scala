@@ -17,6 +17,14 @@ class TokenRequestSuite extends FunSuite {
     assert(TokenRequest.fromForm(form("a.b.c")) == Right(TokenRequest(Assertion("a.b.c"))))
   }
 
+  test("an empty scope parameter counts as omitted, a blank one is malformed") {
+    assert(TokenRequest.fromForm(form("a.b.c", "scope" -> "")).exists(_.scope.isEmpty))
+    assertEquals(
+      TokenRequest.fromForm(form("a.b.c", "scope" -> " ")).left.toOption.map(_.error),
+      Some(OAuthErrorCode.InvalidScope)
+    )
+  }
+
   test("missing, repeated and malformed parameters are refused") {
     def codeOf(f: Map[String, List[String]]): Option[String] = TokenRequest.fromForm(f).left.toOption.map(_.error.value)
     assertEquals(codeOf(Map("grant_type" -> List(Wag.GrantType))), Some("invalid_request"))

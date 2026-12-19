@@ -56,14 +56,15 @@ object TokenRequest {
       case _ => Left(OAuthError(OAuthErrorCode.InvalidTarget, "only one resource per request is supported"))
     }
 
-  // RFC 6749 section 3.2: request parameters MUST NOT be included more than once.
+  // RFC 6749 section 3.2: request parameters MUST NOT be included more than once, and one without a value counts as
+  // omitted.
   private def optional(form: Map[String, List[String]], name: String): Either[OAuthError, Option[String]] =
     form.getOrElse(name, Nil) match {
       case Nil      => Right(None)
-      case v :: Nil => Right(Some(v))
+      case v :: Nil => Right(Some(v).filter(_.nonEmpty))
       case _        => Left(OAuthError.invalidRequest(s"$name appears more than once"))
     }
 
   private def required(form: Map[String, List[String]], name: String): Either[OAuthError, String] =
-    optional(form, name).flatMap(_.filter(_.nonEmpty).toRight(OAuthError.invalidRequest(s"$name is missing")))
+    optional(form, name).flatMap(_.toRight(OAuthError.invalidRequest(s"$name is missing")))
 }

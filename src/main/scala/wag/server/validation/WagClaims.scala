@@ -8,7 +8,11 @@ import wag.model.*
 import wag.server.agent.AgentKey
 import wag.server.registration.WipRegistration
 
-/** The checked contents of a WAG. */
+/** The checked contents of a WAG.
+  *
+  * @param scope
+  *   the scopes the WIP asserts, or None if the WAG has no `scope` claim
+  */
 final case class WagClaims(
     issuer: IssuerId,
     subject: AgentId,
@@ -16,7 +20,7 @@ final case class WagClaims(
     expiresAt: Instant,
     issuedAt: Instant,
     jwtId: JwtId,
-    scope: Set[ScopeToken],
+    scope: Option[Set[ScopeToken]],
     nickname: Option[Nickname],
     private val raw: JWTClaimsSet
 ) {

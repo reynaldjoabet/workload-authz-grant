@@ -39,9 +39,12 @@ object JwtId extends RefinedType[String, MinLength[1]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
-/** The AS's local name for one WIP registration. */
+/** The AS's local name for one WIP registration. It has no `/`, because access tokens name an Agent as
+  * `<registration>/<agent sub>`: with the first `/` always ending the registration, two Agents never share a name.
+  */
 type RegistrationId = RegistrationId.T
-object RegistrationId extends RefinedType[String, Not[Blank]] {
+object RegistrationId
+    extends RefinedType[String, Not[Blank] & DescribedAs[Match["[^/]+"], "Should not contain a slash"]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
@@ -92,9 +95,14 @@ type ScopeToken = ScopeToken.T
 object ScopeToken extends RefinedType[String, Match["[\\x21\\x23-\\x5B\\x5D-\\x7E]+"]] {
   given CanEqual[T, T] = CanEqual.derived
 
-  /** A space-separated scope string. */
+  /** A space-separated scope string. It must name at least one scope (RFC 6749 section 3.3), so that an empty string is
+    * never mistaken for "no scope was specified".
+    */
   def parse(scope: String): Either[String, Set[ScopeToken]] =
-    scope.split(' ').iterator.filter(_.nonEmpty).toList.traverseEither(either).map(_.toSet)
+    scope.split(' ').iterator.filter(_.nonEmpty).toList match {
+      case Nil    => Left("Should name at least one scope")
+      case tokens => tokens.traverseEither(either).map(_.toSet)
+    }
 
   def render(scopes: Set[ScopeToken]): String =
     scopes.toList.map(s => s.value: String).sorted.mkString(" ")

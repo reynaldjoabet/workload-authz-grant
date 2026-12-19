@@ -184,7 +184,8 @@ The refined types in `model` make some of these rules impossible to break. For e
 
 The draft leaves these to the implementation. Each one is configurable or replaceable.
 
-- **Replay:** a reused `jti` is rejected by default. The draft lists this as an open issue.
+- **Replay:** a reused `jti` is rejected by default, for as long as the WAG would be accepted (`exp`
+  plus `clockSkew`). The draft lists this as an open issue.
   `ReplayGuard.disabled` turns it off.
 - **Assertion lifetime:** a WAG whose `exp − iat` is over one hour is refused
   (`maxAssertionLifetime`).
@@ -194,7 +195,10 @@ The draft leaves these to the implementation. Each one is configurable or replac
   hold one (`VerificationKeys`), and one in a fetched set is ignored.
 - **Keys unreachable:** returns `temporarily_unavailable` (503) rather than `invalid_grant`.
 - **`scope` request parameter:** can only narrow the scopes the WAG asserts.
-- **Access token format:** a signed JWT whose `sub` is `<registration>/<agent sub>`, with the
+- **No scope at all:** if neither the WAG nor the request has one, `ClaimMappingPolicy` grants every
+  scope its rules allow. A `scope` claim that is there but empty is refused.
+- **Access token format:** a signed JWT whose `sub` is `<registration>/<agent sub>` (a registration id
+  can't contain `/`, so this is never ambiguous), with the
   `wip_iss` and `agent_sub` claims. Supply your own `AccessTokenIssuer` to change this.
 - **State:** `TokenEndpoint.inMemory` keeps replay and agent records in memory. A deployment with
   more than one node needs shared implementations of `ReplayGuard` and `AgentDirectory`.

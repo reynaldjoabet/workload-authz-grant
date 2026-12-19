@@ -10,12 +10,12 @@ final case class GrantedAccess(scope: Set[ScopeToken], resource: Option[Resource
 trait AuthorizationPolicy[F[_]] {
 
   /** @param requested
-    *   the scopes asked for; empty means "whatever the Agent is allowed"
+    *   the scopes asked for, or None if neither the WAG nor the request specified any
     */
   def decide(
       wag: ValidatedWag,
       resource: Option[ResourceUri],
-      requested: Set[ScopeToken]
+      requested: Option[Set[ScopeToken]]
   ): F[Either[PolicyDenial, GrantedAccess]]
 }
 

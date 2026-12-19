@@ -310,6 +310,37 @@ class TokenEndpointSuite extends CatsEffectSuite {
       .map(r => expectToken(r))
   }
 
+  test("a WAG accepted after its exp, within the clock skew, can still be used only once") {
+    val now  = Instant.now()
+    val late = craft(claimSet = claims(now.minusSeconds(100)).expirationTime(Date.from(now.minusSeconds(5))).build())
+    for {
+      ep     <- endpoint()
+      first  <- ep.handle(form(late))
+      second <- ep.handle(form(late))
+    } yield {
+      expectToken(first)
+      assert(errorOf(second, "invalid_grant").description.contains("already used"))
+    }
+  }
+
+  test("a WAG with an empty scope claim is refused, not given every scope") {
+    for {
+      ep    <- endpoint()
+      empty <- ep.handle(form(craft(claimSet = claims().claim("scope", "").build())))
+      blank <- ep.handle(form(craft(claimSet = claims().claim("scope", "  ").build())))
+    } yield {
+      assert(errorOf(empty, "invalid_grant").description.startsWith("Platform must act"))
+      expectError(blank, "invalid_grant")
+    }
+  }
+
+  test("with no scope claim and no scope parameter, the agent gets what the policy allows") {
+    for {
+      ep  <- endpoint()
+      res <- ep.handle(form(craft()))
+    } yield assertEquals(tokenOf(res).scope, scopes("tickets:read", "comments:write"))
+  }
+
   test("an access token does not show up when its response is printed") {
     val response = TokenResponse(AccessToken("secret-token"), 60, scopes("tickets:read"))
     assert(!response.toString.contains("secret-token"))

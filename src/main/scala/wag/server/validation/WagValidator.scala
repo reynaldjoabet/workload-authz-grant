@@ -39,7 +39,7 @@ final class WagValidator[F[_]: Sync](
       _      <- EitherT.fromEither[F](checkAlgorithm(jwt.getHeader))
       _      <- verifySignature(jwt, reg)
       claims <- EitherT.fromEither[F](checkClaims(reg, raw, now))
-      _      <- EitherT(replay.firstUse(reg.id, claims.jwtId, claims.expiresAt, now).map { fresh =>
+      _      <- EitherT(replay.firstUse(reg.id, claims.jwtId, acceptedUntil(claims.expiresAt), now).map { fresh =>
         Either.cond(fresh, (), WagError.Replayed)
       })
       record <- EitherT(agents.observe(reg, claims.subject, claims.nickname, now))
@@ -123,6 +123,9 @@ final class WagValidator[F[_]: Sync](
       case _         => None
     }
 
+  /** When a WAG stops being accepted. The replay check must remember it for exactly as long. */
+  private def acceptedUntil(exp: Instant): Instant = exp.plusMillis(config.clockSkew.toMillis)
+
   /** Section 5.1 claims, plus the RFC 7519 time checks. */
   private def checkClaims(
       reg: WipRegistration,
@@ -142,7 +145,7 @@ final class WagValidator[F[_]: Sync](
       _   <- Either.cond(acceptsAudience(aud), (), invalid(s"aud $aud is not this authorization server"))
       exp <- Option(c.getExpirationTime).map(_.toInstant).toRight(invalid("exp is missing"))
       iat <- Option(c.getIssueTime).map(_.toInstant).toRight(invalid("iat is missing"))
-      _   <- Either.cond(now.isBefore(exp.plusMillis(skew)), (), WagError.Expired)
+      _   <- Either.cond(now.isBefore(acceptedUntil(exp)), (), WagError.Expired)
       _   <- Either.cond(!iat.isAfter(now.plusMillis(skew)), (), invalid("iat is in the future"))
       _   <- Either.cond(exp.isAfter(iat), (), invalid("exp is not after iat"))
       _   <- Either.cond(
@@ -158,7 +161,7 @@ final class WagValidator[F[_]: Sync](
       scopeStr <- stringClaim(c, "scope")
       scope    <- scopeStr.traverse(ScopeToken.parse).leftMap(e => invalid(s"scope: $e"))
       nickname <- stringClaim(c, "nickname").map(_.map(Nickname.truncate))
-    } yield WagClaims(reg.issuer, sub, aud, exp, iat, jti, scope.getOrElse(Set.empty), nickname, c)
+    } yield WagClaims(reg.issuer, sub, aud, exp, iat, jti, scope, nickname, c)
   }
 
   private def acceptsAudience(aud: String): Boolean =
