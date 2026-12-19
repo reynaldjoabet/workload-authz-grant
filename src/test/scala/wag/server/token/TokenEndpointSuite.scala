@@ -51,6 +51,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
       assertEquals(c.getIssuer, asIssuer.value)
       assertEquals(c.getAudience.asScala.toList, List(apiUrl))
       assertEquals(c.getSubject, "acme/agent/7f3d9as3")
+      assertEquals(c.getStringClaim("wip_iss"), wipIssuer.value)
       assertEquals(c.getStringClaim("agent_sub"), agentId.value)
     }
   }
