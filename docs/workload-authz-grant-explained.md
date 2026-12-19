@@ -135,6 +135,8 @@ What each phase does:
    Its only example is RFC 8693 token exchange with `requested_token_type` and `issued_token_type`
    set to `urn:ietf:params:oauth:token-type:wag`. The agent then makes a standard RFC 7523 JWT bearer
    token request. The AS validates it and returns an access token, and the agent calls the RS.
+   For the credential the agent shows the WIP, see
+   [how the agent gets its first token](wag-and-token-exchange.md#how-the-agent-gets-its-first-token).
 
 ### The token request on the wire
 
@@ -306,6 +308,61 @@ an AS that registers that issuer trusts *every* customer's agents. Two ways arou
 - **Recommended:** a dedicated issuer id per tenant, for example `https://acme.agents.platform.example`.
 - **Otherwise:** the registration names a claim and value, preferably `tenant` (borrowed from
   ID-JAG). An assertion that lacks the claim, or has a different value, doesn't match.
+
+### When the orchestrator is the WIP
+
+*This section is practical advice that goes beyond the draft.*
+
+Often the system that runs the agents also signs their WAGs. That is a natural fit: the orchestrator
+starts each agent, so it knows which one is which. The AS can't see where a WAG was signed. What
+matters is whether an agent can reach the signing key, or get the WIP to sign whatever it asks for.
+
+```text
+┌─ Key out of the agents' reach: sub can be relied on ───────────────┐
+│                                                                    │
+│ Agent A ──► minting service     checks which agent is asking,      │
+│             (holds the key)     then signs a WAG for agent A only  │
+│                                                                    │
+│ A compromised agent can act only as itself.                        │
+│                                                                    │
+└────────────────────────────────────────────────────────────────────┘
+┌─ Key within the agents' reach: sub proves nothing ─────────────────┐
+│                                                                    │
+│ Agent A ──► signing key         same process, user or container    │
+│                                                                    │
+│ A compromised agent can sign a WAG for any sub and any roles.      │
+│                                                                    │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+In the second case every check in the list above still passes, because the signature is real. Audit
+logs can't reliably tell the agents apart either. Policy on claims such as `roles` doesn't help, since
+the forger picks the claims. A cap on new agents doesn't stop anyone impersonating an existing one.
+
+What the AS can do is limit the damage: a WAG never gets more than its policy allows for that
+registration. Treat that policy as **the most the whole orchestrator can do**, not only one agent.
+
+On the Platform side:
+
+1. **Isolate the signing key.** Mint in a separate process or service, ideally with the key in a KMS
+   or HSM. Sandbox agents that run untrusted code or read untrusted input.
+2. **Derive the identity, don't accept it.** Work out `sub` and `roles` from how the agent was
+   launched or authenticated, never from what it asks for. The orchestrator can give each agent its
+   own short-lived credential at launch, accepted only by the WIP. A KMS alone doesn't help if any
+   agent can request any `sub`.
+3. **Limit each agent** to the `aud` values and roles it needs, and log every WAG issued somewhere
+   the agents can't write.
+4. **Split the trust.** Use separate issuer ids and keys for separate environments or risk levels,
+   so one compromise doesn't expose everything.
+
+If the orchestrator also calls APIs itself, give it its own `sub` with few permissions. It can still
+mint for every other agent, so protect it as the most privileged component.
+
+If everything runs in one trust domain and the AS doesn't need to tell agents apart, WAG adds
+little. One ordinary OAuth client using `private_key_jwt` is simpler.
+
+In this repository, `wag.provider.WorkloadIdentityProvider.mint` signs whatever `agent` and `claims`
+it is given, and holds the key in memory. Steps 1 to 3 are up to the code that calls it.
 
 ## 6. Discovery and how WAG fits with other specs
 

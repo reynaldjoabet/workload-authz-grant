@@ -102,6 +102,46 @@ from, has the same shape for users. The client uses token exchange at the enterp
 ID-JAG, then presents it with `jwt-bearer` at the resource's AS. WAG reuses ID-JAG's `aud`,
 `scope` and `tenant` claim rules and its `authorization_grant_profiles_supported` metadata.
 
+## How the agent gets its first token
+
+Hop 1 needs a `subject_token`, so where does that one come from? **The Platform provides it when it
+launches the agent.** The agent never has to log in for it, because whatever started the agent
+already knows which one it is. The chain starts with the Platform's control over the runtime, not
+with another token.
+
+The draft leaves this step out of scope. In practice it looks like this:
+
+1. The Platform starts the agent, so it knows which agent this is.
+2. It makes a short-lived credential available to that agent only, for example in a mounted file or
+   on a local socket.
+3. The agent sends that credential to the WIP as `subject_token` and gets a WAG (hop 1).
+4. The agent sends the WAG to the AS as `assertion` and gets an access token (hop 2).
+
+Common forms of the first credential:
+
+| Platform | First credential | Why it can be trusted |
+|---|---|---|
+| Kubernetes | Projected service account token, mounted in the pod | The kubelet requests it for that specific pod |
+| SPIFFE / SPIRE | SVID from a local socket | SPIRE checks attributes of the calling process, such as its pod or user |
+| Cloud VM | Identity token from the metadata service | The cloud provider knows which VM is asking |
+| GitHub Actions | The job's OIDC token | GitHub started the job |
+| Your own orchestrator | One-time or short-lived token given to each agent at launch | The orchestrator started the agent |
+
+**Why not send it straight to the AS?** It is usually meant for use with the Platform: its `aud` and
+format are wrong for the AS, and it may name the workload by something other than the Agent
+Identifier. The WIP checks it, maps it to an Agent Identifier and signs a WAG for one AS. Outside
+servers then only need to trust the WIP, not the cluster or cloud behind it.
+
+**The exchange is optional.** A WIP that is also the orchestrator can mint the WAG and hand it
+straight to the agent. Exchange is more useful when agents run for a long time and need fresh WAGs,
+or need WAGs for several servers.
+
+Two things to get right:
+
+- **One credential per agent.** If ten agents share a service account, that credential alone can't
+  tell the WIP which of them is asking.
+- **Short-lived, and accepted only by the WIP.** Anyone who steals it can get WAGs as that agent.
+
 ## Could the AS take the WAG through token exchange instead?
 
 Token exchange can technically carry a WAG. The draft registers
@@ -113,7 +153,51 @@ access token lifetime) are written for that grant.
 An AS that accepts WAGs through token exchange would be using its own extension. Interoperable
 clients should use `jwt-bearer`.
 
-## Acting for a user: where token exchange could come back in
+## Acting for a user: token exchange with delegation
+
+When an agent acts on behalf of a user, the flow to use is token exchange, specifically
+*delegation* (RFC 8693 section 1.1). A WAG on its own can't do this: it says "this is agent X", with
+nothing about a user.
+
+Both identities go into the exchange (values are shown unencoded):
+
+```text
+POST /token
+grant_type         = urn:ietf:params:oauth:grant-type:token-exchange
+subject_token      = <the user's access token>      who it's for
+subject_token_type = urn:ietf:params:oauth:token-type:access_token
+actor_token        = <the agent's own credential>   who is acting
+actor_token_type   = urn:ietf:params:oauth:token-type:jwt
+resource           = https://api.example.com
+scope              = calendar.read
+```
+
+The access token that comes back should name both. If it is a JWT, its claims include:
+
+```json
+{
+  "iss": "https://as.example.com",
+  "sub": "user-123",
+  "act": {
+    "iss": "https://wip.example.com",
+    "sub": "agent/7f3d9as3"
+  },
+  "aud": "https://api.example.com",
+  "scope": "calendar.read"
+}
+```
+
+`sub` is still the user, and `act` is the agent acting for them. `act` carries its own `iss` because
+an Agent Identifier is only unique within its WIP.
+
+The two input tokens come from different places: the `subject_token` from the user logging in, and
+the `actor_token` from the Platform, which vouches for the agent
+([how the agent gets its first token](#how-the-agent-gets-its-first-token)).
+
+RFC 8693 makes `actor_token` optional and leaves it to the AS to decide whether this agent may act
+for this user.
+
+## Using a WAG as the actor token
 
 **This section is not specified by either document.** It shows the direction the draft points to
 ("compose with delegation mechanisms in which the workload is the actor"), written in RFC 8693's
@@ -126,7 +210,7 @@ terms.
 │      ──► access token whose subject is the agent                                   │
 │                                                                                    │
 └────────────────────────────────────────────────────────────────────────────────────┘
-┌─ Possible: the agent acts for a user (not defined by either spec) ─────────────────┐
+┌─ Possible: the WAG is the actor token (not defined by either spec) ────────────────┐
 │                                                                                    │
 │ token-exchange  subject_token = the user's token                                   │
 │                 actor_token   = WAG (the agent)                                    │
@@ -137,9 +221,8 @@ terms.
 
 In that composition:
 
-- The `act` claim of RFC 8693 section 4.1 would identify the agent as the current actor. Because
-  an Agent Identifier is only unique within its WIP, `act` should carry the WIP's `iss` together
-  with the `sub`.
+- The `act` claim of RFC 8693 section 4.1 would identify the agent as the current actor, by the
+  WAG's `iss` and `sub`.
 - `may_act` (section 4.4) in the user's token could say which agents may act for that user.
 - The WAG trust rules (registered issuer, `typ`, keys from the registration only) would still apply
   when the AS checks the `actor_token`.
