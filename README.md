@@ -33,8 +33,8 @@ replay protection, agent tracking, policy, token issuance, metadata and http4s r
 - [docs/wag-in-agentgateway.md](docs/wag-in-agentgateway.md): how agentgateway gets and presents WAGs
   for the workloads behind it, and what to match when this library is the AS. Ends with references on
   WAG in general.
-- [docs/refined-types.md](docs/refined-types.md): the two kinds of refined type used in the code, and
-  when to use which.
+- [docs/refined-types.md](docs/refined-types.md): how the code uses refined types, and why they are all
+  `RefinedSubtype`.
 
 ## Build and test
 

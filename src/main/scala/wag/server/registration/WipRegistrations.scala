@@ -29,14 +29,14 @@ final class WipRegistrations private (all: List[WipRegistration]) {
   }
 
   private def stringClaim(claims: JWTClaimsSet, name: ClaimName): Option[String] =
-    Try(Option(claims.getStringClaim(name.value))).toOption.flatten
+    Try(Option(claims.getStringClaim(name))).toOption.flatten
 }
 
 object WipRegistrations {
 
   def of(registrations: WipRegistration*): Either[String, WipRegistrations] = {
     val regs   = registrations.toList
-    val dupIds = regs.groupBy(_.id).collect { case (id, rs) if rs.sizeIs > 1 => id.value }
+    val dupIds = regs.groupBy(_.id).collect { case (id, rs) if rs.sizeIs > 1 => id }
     if (dupIds.nonEmpty) Left(s"duplicate registration ids: ${dupIds.mkString(", ")}")
     else
       regs.collectFirst(Function.unlift(checkOne)) match {
@@ -51,7 +51,7 @@ object WipRegistrations {
   private def checkOne(reg: WipRegistration): Option[String] =
     // https JWK Set URLs and a positive agent cap are guaranteed by their types.
     reg.differentiatingClaim.collect {
-      case t if Wag.ReservedClaims.contains(t.name.value) => s"${reg.id}: ${t.name} cannot be a differentiating claim"
+      case t if Wag.ReservedClaims.contains(t.name) => s"${reg.id}: ${t.name} cannot be a differentiating claim"
     }
 
   private def checkSharedIssuers(regs: List[WipRegistration]): Either[String, Unit] = {

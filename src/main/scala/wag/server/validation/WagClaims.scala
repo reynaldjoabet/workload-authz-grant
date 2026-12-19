@@ -28,7 +28,7 @@ final case class WagClaims(
   /** A claim for authorization policy. [[PolicyClaimName]] cannot name `nickname`, which MUST NOT be used in
     * authorization decisions (section 10).
     */
-  def policyClaim(name: PolicyClaimName): Option[AnyRef] = Option(raw.getClaim(name.value))
+  def policyClaim(name: PolicyClaimName): Option[AnyRef] = Option(raw.getClaim(name))
 
   /** A string or string-array claim as a set, e.g. `roles`. */
   def stringValues(name: PolicyClaimName): Set[String] =

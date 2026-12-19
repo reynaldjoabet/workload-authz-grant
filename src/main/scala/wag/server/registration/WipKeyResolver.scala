@@ -5,6 +5,7 @@ import cats.effect.{Async, Clock, Ref}
 import cats.syntax.all.*
 import com.nimbusds.jose.jwk.JWKSet
 import io.circe.parser.parse as parseJson
+import io.github.iltotore.iron.*
 import java.net.URI
 import java.time.Instant
 import org.http4s.client.Client
@@ -53,7 +54,7 @@ object WipKeyResolver {
       client: Client[F],
       ttl: FiniteDuration = 10.minutes,
       minRefreshInterval: FiniteDuration = 30.seconds,
-      maxBodyBytes: Int = 512 * 1024
+      maxBodyBytes: ByteLimit = ByteLimit(512 * 1024)
   ): F[WipKeyResolver[F]] =
     Ref.of[F, Map[RegistrationId, Cached]](Map.empty).map { cache =>
       new HttpWipKeyResolver[F](client, cache, ttl, minRefreshInterval, maxBodyBytes)
@@ -79,7 +80,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
     cache: Ref[F, Map[RegistrationId, WipKeyResolver.Cached]],
     ttl: FiniteDuration,
     minRefreshInterval: FiniteDuration,
-    maxBodyBytes: Int
+    maxBodyBytes: ByteLimit
 ) extends WipKeyResolver[F] {
   import WipKeyResolver.*
 
@@ -148,7 +149,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
     })
 
   private def getString(url: HttpsUrl): F[Either[String, String]] =
-    Uri.fromString(url.value) match {
+    Uri.fromString(url) match {
       case Left(e)    => s"bad URL $url: ${e.message}".asLeft[String].pure[F]
       case Right(uri) =>
         val req = Request[F](Method.GET, uri).putHeaders(Accept(MediaType.application.json))
@@ -157,7 +158,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
           .use { resp =>
             if (resp.status.code != 200) s"GET $url returned ${resp.status.code}".asLeft[String].pure[F]
             else
-              resp.body.take(maxBodyBytes.toLong + 1).compile.to(Array).map { bytes =>
+              resp.body.take(maxBodyBytes + 1L).compile.to(Array).map { bytes =>
                 if (bytes.length > maxBodyBytes) s"GET $url: response too large".asLeft[String]
                 else new String(bytes, "UTF-8").asRight[String]
               }

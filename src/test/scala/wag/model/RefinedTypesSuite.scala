@@ -1,6 +1,8 @@
 package wag.model
 
+import com.nimbusds.jwt.JWTClaimsSet
 import io.github.iltotore.iron.*
+import io.github.iltotore.iron.constraint.all.*
 import munit.FunSuite
 
 import wag.model.*
@@ -45,35 +47,71 @@ class RefinedTypesSuite extends FunSuite {
     assert(compileErrors("ScopeToken(\"two words\")").nonEmpty)
   }
 
-  // The examples in docs/refined-types.md.
+  // The examples in docs/refined-types.md. The library itself only uses RefinedSubtype.
   private val issuer: IssuerId = IssuerId.applyUnsafe("https://as.saas.example")
   private val agent: AgentId   = AgentId("agent/7f3d9as3")
+  private val user: UserId     = UserId("user-1")
 
   test("a RefinedSubtype can be used as a String, a RefinedType needs .value") {
     val issuerText: String = issuer
-    val agentText: String  = agent.value
+    val userText: String   = user.value
     assertEquals(issuerText, "https://as.saas.example")
-    assertEquals(agentText, "agent/7f3d9as3")
+    assertEquals(userText, "user-1")
     assert(issuer == "https://as.saas.example")
     assert(issuer.startsWith("https://"))
-    assert(compileErrors("val s: String = agent").nonEmpty)
-    assert(compileErrors("agent == \"agent/7f3d9as3\"").nonEmpty)
-    assert(compileErrors("agent.startsWith(\"agent/\")").nonEmpty)
+    assert(compileErrors("val s: String = user").nonEmpty)
+    assert(compileErrors("user == \"user-1\"").nonEmpty)
+    assert(compileErrors("user.startsWith(\"user\")").nonEmpty)
   }
 
-  test("neither kind accepts an unchecked String or another refined type") {
+  test("a refined type accepts neither an unchecked value nor another refined type") {
     val text = "https://as.saas.example"
     assertEquals(text.length, 23)
     assert(compileErrors("val i: IssuerId = text").nonEmpty)
-    assert(compileErrors("val a: AgentId = text").nonEmpty)
-    assert(compileErrors("val u: HttpsUrl = issuer").nonEmpty)
+    assert(compileErrors("val u: UserId = text").nonEmpty)
     assert(compileErrors("val i: IssuerId = agent").nonEmpty)
-    // Two subtypes of String are still not each other.
+    assert(compileErrors("val u: HttpsUrl = issuer").nonEmpty)
     assert(compileErrors("val a: Assertion = text").nonEmpty)
     assert(compileErrors("val a: Assertion = issuer").nonEmpty)
   }
 
-  test("both kinds print as the plain value") {
-    assertEquals(s"$issuer $agent", "https://as.saas.example agent/7f3d9as3")
+  test("a refined number can be used as an Int, and arithmetic gives a plain Int") {
+    val limit: ByteLimit = ByteLimit(16384)
+    val plain: Int       = limit
+    assertEquals(plain, 16384)
+    assert(!("abc".length > limit))
+    assert(ByteLimit.either(limit + 1).isRight)
+    assert(compileErrors("ByteLimit(0)").nonEmpty)
+    assert(compileErrors("val next: ByteLimit = limit + 1").nonEmpty)
+    assert(compileErrors("val a: AgentLimit = limit").nonEmpty)
   }
+
+  test("a typed function around a library call refuses the wrong refined type") {
+    def wagClaims(issuer: IssuerId, agent: AgentId, audience: IssuerId): JWTClaimsSet =
+      new JWTClaimsSet.Builder().issuer(issuer).subject(agent).audience(audience).build()
+
+    val claims = wagClaims(issuer = issuer, agent = agent, audience = issuer)
+    assertEquals(claims.getSubject, "agent/7f3d9as3")
+    assert(compileErrors("wagClaims(issuer, issuer, issuer)").nonEmpty)
+  }
+
+  test("an extension on the builder does not stop the library's own method") {
+    extension (b: JWTClaimsSet.Builder) {
+      def withAgent(agent: AgentId): JWTClaimsSet.Builder = b.subject(agent)
+    }
+    val builder = new JWTClaimsSet.Builder()
+    assertEquals(builder.withAgent(agent).build().getSubject, "agent/7f3d9as3")
+    assert(compileErrors("builder.withAgent(issuer)").nonEmpty)
+    assert(compileErrors("builder.subject(issuer)").isEmpty)
+  }
+
+  test("both kinds print as the plain value") {
+    assertEquals(s"$issuer $user", "https://as.saas.example user-1")
+  }
+}
+
+/** A RefinedType, to compare with the library's types. */
+type UserId = UserId.T
+object UserId extends RefinedType[String, Not[Blank]] {
+  given CanEqual[T, T] = CanEqual.derived
 }

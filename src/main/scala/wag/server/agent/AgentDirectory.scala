@@ -53,7 +53,7 @@ object AgentDirectory {
                 (agents.updated(key, updated), Right(updated))
               case None =>
                 val count = agents.keysIterator.count(_.registration == reg.id)
-                if (reg.maxAgents.exists(limit => count >= limit.value)) (agents, Left(AgentLimitReached(reg.id)))
+                if (reg.maxAgents.exists(limit => count >= limit)) (agents, Left(AgentLimitReached(reg.id)))
                 else {
                   val r = AgentRecord(key, now, now, nickname)
                   (agents.updated(key, r), Right(r))

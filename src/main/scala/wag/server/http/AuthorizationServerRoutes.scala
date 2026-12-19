@@ -59,7 +59,7 @@ object AuthorizationServerRoutes {
       .withEntity(
         Json.fromFields(
           List("error" -> Json.fromString(e.error.value), "error_description" -> Json.fromString(e.description)) ++
-            e.uri.map(u => "error_uri" -> Json.fromString(u.value))
+            e.uri.map(u => "error_uri" -> Json.fromString(u))
         )
       )
       .putHeaders("Cache-Control" -> "no-store")

@@ -49,7 +49,7 @@ final class WagValidator[F[_]: Sync](
   }
 
   private def parse(assertion: Assertion): Either[WagError, SignedJWT] =
-    if (assertion.length > config.maxAssertionBytes.value) Left(WagError.Malformed("assertion too large"))
+    if (assertion.length > config.maxAssertionBytes) Left(WagError.Malformed("assertion too large"))
     else
       Try(SignedJWT.parse(assertion)).toEither.leftMap(e => WagError.Malformed(s"not a signed JWT: ${e.getMessage}"))
 
@@ -165,7 +165,7 @@ final class WagValidator[F[_]: Sync](
   }
 
   private def acceptsAudience(aud: String): Boolean =
-    aud == config.issuer || (config.acceptTokenEndpointAsAudience && aud == config.tokenEndpoint.value)
+    aud == config.issuer || (config.acceptTokenEndpointAsAudience && aud == config.tokenEndpoint)
 
   private def stringClaim(c: JWTClaimsSet, name: String): Either[WagError, Option[String]] =
     Try(Option(c.getStringClaim(name))).toEither.leftMap(_ => WagError.InvalidClaims(s"$name must be a string"))

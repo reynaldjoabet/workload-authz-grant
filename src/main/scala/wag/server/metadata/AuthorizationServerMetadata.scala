@@ -14,7 +14,7 @@ object AuthorizationServerMetadata {
     Json.fromFields(
       List(
         "issuer"                                 -> Json.fromString(config.issuer),
-        "token_endpoint"                         -> Json.fromString(config.tokenEndpoint.value),
+        "token_endpoint"                         -> Json.fromString(config.tokenEndpoint),
         "grant_types_supported"                  -> Json.arr(Json.fromString(Wag.GrantType)),
         "authorization_grant_profiles_supported" -> Json.arr(Json.fromString(Wag.GrantProfile))
       ) ++ jwksUri.map(u => "jwks_uri" -> Json.fromString(u))

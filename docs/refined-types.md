@@ -1,8 +1,8 @@
 # Refined types: `RefinedType` and `RefinedSubtype`
 
 Most values in this library are text: issuer ids, agent ids, scopes, URLs. Each kind has its own type,
-built with [iron][iron], so the compiler can tell them apart. Iron offers two ways to define one, and
-this page explains the difference and when to use which.
+built with [iron][iron], so the compiler can tell them apart. Iron offers two ways to define one.
+**This library uses `RefinedSubtype` for all of them.** This page explains the difference and why.
 
 They are defined in [RefinedTypes.scala](../src/main/scala/wag/model/RefinedTypes.scala). The examples
 marked "error" are checked in
@@ -12,14 +12,16 @@ marked "error" are checked in
 
 ```scala
 object IssuerId extends RefinedSubtype[String, IssuerUrlConstraint] // is a String
-object AgentId  extends RefinedType[String, Not[Blank]]             // is not a String
+object UserId   extends RefinedType[String, Not[Blank]]             // is not a String
 ```
+
+`UserId` is made up for this page, as an example of the other kind.
 
 - **Both** guarantee that the value was checked, and both stop you from mixing up two refined types.
 - **Only `RefinedType`** also stops you from using the value as a plain `String`, unless you write
   `.value`.
 
-| From | To | `RefinedSubtype` (`IssuerId`) | `RefinedType` (`AgentId`) |
+| From | To | `RefinedSubtype` (`IssuerId`) | `RefinedType` (`UserId`) |
 |---|---|---|---|
 | A plain `String` | The refined type | Must be checked first | Must be checked first |
 | The refined type | Another refined type | Error | Error |
@@ -31,7 +33,8 @@ These examples use:
 
 ```scala
 val issuer: IssuerId = IssuerId.applyUnsafe("https://as.saas.example")
-val agent: AgentId   = AgentId("agent/7f3d9as3")
+val agent: AgentId   = AgentId("agent/7f3d9as3") // also a RefinedSubtype
+val user: UserId     = UserId("user-1")
 val text: String     = "https://as.saas.example"
 ```
 
@@ -60,17 +63,36 @@ val s: String = issuer
 issuer.startsWith("https://")
 issuer == "https://as.saas.example"
 
-// RefinedType: an AgentId is not
-val s: String = agent                // error
-agent.startsWith("agent/")           // error
-agent == "agent/7f3d9as3"            // error, because of -language:strictEquality
-val s: String = agent.value          // fine
+// RefinedType: a UserId is not
+val s: String = user                 // error
+user.startsWith("user")              // error
+user == "user-1"                     // error, because of -language:strictEquality
+val s: String = user.value           // fine
 ```
 
 | | `RefinedSubtype` | `RefinedType` |
 |---|---|---|
 | Good for | Less clutter when calling libraries that take a `String`, such as Nimbus and Circe | Making every use as plain text visible as `.value` |
 | Risk | It can be passed by mistake to anything that takes a `String` | More code to write |
+
+### Numbers
+
+Numbers work the same way. `ByteLimit` and `AgentLimit` are subtypes of `Int`:
+
+```scala
+object ByteLimit extends RefinedSubtype[Int, Positive] {
+  given CanEqual[T, T] = CanEqual.derived
+}
+
+val limit: ByteLimit = ByteLimit(16384)
+val plain: Int       = limit         // fine, no .value
+"abc".length > limit                 // fine, it can be compared with an Int
+ByteLimit(0)                         // error: not positive
+val next: ByteLimit  = limit + 1     // error: the result is a plain Int
+```
+
+Arithmetic gives a plain `Int`, because iron can't know that the result is still positive. It has to be
+checked again, with `ByteLimit.either(limit + 1)`.
 
 ## Why two subtypes of `String` can't be swapped
 
@@ -136,28 +158,102 @@ type Assertion = String
 val a: Assertion = issuer            // compiles
 ```
 
-## Which one to use
+## Why this library uses `RefinedSubtype`
 
-- **`RefinedSubtype`** when the value is mostly handed to code that wants a `String`, and doing so by
-  mistake would do no harm. `IssuerId` is one: it is compared with `iss` and `aud`, which arrive as
-  plain strings.
-- **`RefinedType`** otherwise.
+The values mostly go to libraries that want a `String`, such as Nimbus, Circe and http4s. With
+`RefinedType`, each of those calls would need `.value`, which soon becomes a habit and stops being a
+warning. The protection that matters, against unchecked values and mixed-up types, is the same.
 
-The risk of a subtype depends on how many functions take a plain `String`. If `fetchJwks` took a
-`String`, then `fetchJwks(issuer)` would compile and fetch the wrong URL. It takes an `HttpsUrl`, so
-that mistake is an error. So the rule for our own functions is:
+The cost is that a value can be passed by mistake to any function that takes a `String`. If `fetchJwks`
+took a `String`, then `fetchJwks(issuer)` would compile and fetch the wrong URL. It takes an
+`HttpsUrl`, so that mistake is an error. The choice therefore depends on this rule for our own
+functions:
 
 > Don't take a `String` for a value that has a meaning. Give it a type.
 
 A `String` is right for text that hasn't been checked yet (`ScopeToken.parse`), for free text (error
 descriptions), and for values with no fixed format (`PermissionRule.value`).
 
+### Calling libraries
+
+That rule can't cover libraries, because we don't choose what their functions take. Nimbus's `subject`
+accepts any `String`, so this compiles, although it gives every agent the same `sub`:
+
+```scala
+new JWTClaimsSet.Builder()
+  .issuer(issuer)
+  .subject(issuer)                   // wrong: should be agent
+```
+
+`RefinedType` wouldn't prevent it: `.subject(issuer.value)` is just as wrong and also compiles.
+
+**Put the library call inside one function that asks for the right types:**
+
+```scala
+def wagClaims(issuer: IssuerId, agent: AgentId, audience: IssuerId): JWTClaimsSet =
+  new JWTClaimsSet.Builder()
+    .issuer(issuer)
+    .subject(agent)
+    .audience(audience)
+    .build()
+
+wagClaims(issuer, agent, audience)   // fine
+wagClaims(issuer, issuer, audience)  // error: needs an AgentId
+```
+
+Callers never see the builder, so they can't pick the wrong method on it. The library is called in one
+place, which is checked once and covered by a test.
+
+In this library, that function is `WorkloadIdentityProvider.issueWag`:
+
+```scala
+def issueWag(agent: AgentId, audience: IssuerId, ...)
+```
+
+**Types can't tell apart two parameters of the same type.** `issuer` and `audience` are both an
+`IssuerId`, so swapping them compiles. Name the arguments when that can happen:
+
+```scala
+wagClaims(audience, agent, issuer)   // wrong, but compiles
+wagClaims(issuer = issuer, agent = agent, audience = audience)
+```
+
+`issueWag` avoids this: the issuer belongs to the `WorkloadIdentityProvider`, so `audience` is the only
+`IssuerId` it takes.
+
+#### Why not extension methods?
+
+Adding typed methods to the builder looks simpler, but it only helps those who remember to use them.
+The library's own methods are still there:
+
+```scala
+extension (b: JWTClaimsSet.Builder) {
+  def withAgent(agent: AgentId): JWTClaimsSet.Builder = b.subject(agent)
+}
+
+builder.withAgent(issuer)            // error: needs an AgentId
+builder.subject(issuer)              // still compiles
+```
+
+Giving the extension the library's name doesn't replace the original:
+
+```scala
+extension (b: JWTClaimsSet.Builder) {
+  def subject(agent: AgentId): JWTClaimsSet.Builder = b.subject(agent)
+}
+
+builder.subject(issuer)              // still calls Nimbus's version
+```
+
+Scala prefers a type's own method over an extension whenever the arguments fit. An `IssuerId` is a
+`String`, so they always do.
+
 ## Neither one hides a secret
 
 Both kinds print as the plain value, because at run time they are plain strings:
 
 ```scala
-s"$issuer $agent"                    // "https://as.saas.example agent/7f3d9as3"
+s"$issuer $user"                     // "https://as.saas.example user-1"
 ```
 
 So a refined type doesn't keep a credential out of the logs. For that, use a class with its own

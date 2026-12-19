@@ -46,7 +46,7 @@ final class WorkloadIdentityProvider[F[_]: Sync](
 
   /** Issuer metadata for authorization servers that use [[KeySource.IssuerMetadata]]. */
   def metadata(jwksUri: HttpsUrl): Json =
-    Json.obj("issuer" -> Json.fromString(issuer), "jwks_uri" -> Json.fromString(jwksUri.value))
+    Json.obj("issuer" -> Json.fromString(issuer), "jwks_uri" -> Json.fromString(jwksUri))
 
   /** A WAG naming `agent`, for the AS whose issuer id is `audience`.
     *
@@ -62,8 +62,8 @@ final class WorkloadIdentityProvider[F[_]: Sync](
       claims: Map[ClaimName, ClaimValue] = Map.empty,
       notAfter: Option[Instant] = None
   ): F[String] = {
-    val reserved = Wag.ReservedClaims ++ differentiatingClaim.map(_.name.value)
-    val clash    = claims.keySet.map(c => c.value: String).intersect(reserved)
+    val reserved = Wag.ReservedClaims ++ differentiatingClaim.map(_.name)
+    val clash    = claims.keySet.toSet[String].intersect(reserved)
     if (clash.nonEmpty)
       Sync[F].raiseError(new IllegalArgumentException(s"claims reuse reserved names: ${clash.mkString(", ")}"))
     else
@@ -77,18 +77,18 @@ final class WorkloadIdentityProvider[F[_]: Sync](
           Sync[F].delay {
             val base = new JWTClaimsSet.Builder()
               .issuer(issuer)
-              .subject(agent.value)
+              .subject(agent)
               .audience(audience)
               .issueTime(Date.from(now))
               .expirationTime(Date.from(expiresAt))
               .jwtID(UUID.randomUUID().toString)
             val withScope           = if (scope.isEmpty) base else base.claim("scope", ScopeToken.render(scope))
-            val withNick            = nickname.fold(withScope)(n => withScope.claim("nickname", n.value))
-            val withDifferentiating = differentiatingClaim.fold(withNick)(t => withNick.claim(t.name.value, t.value))
+            val withNick            = nickname.fold(withScope)(n => withScope.claim("nickname", n))
+            val withDifferentiating = differentiatingClaim.fold(withNick)(t => withNick.claim(t.name, t.value))
             val all                 = claims.foldLeft(withDifferentiating) { case (b, (name, value)) =>
               value match {
-                case s: String                  => b.claim(name.value, s)
-                case l: List[String] @unchecked => b.claim(name.value, l.asJava)
+                case s: String                  => b.claim(name, s)
+                case l: List[String] @unchecked => b.claim(name, l.asJava)
               }
             }
             val jwt = new SignedJWT(header, all.build())

@@ -131,4 +131,13 @@ class WipKeyResolverSuite extends CatsEffectSuite {
       expectError(res, "temporarily_unavailable")
     }
   }
+
+  test("a response over maxBodyBytes is refused") {
+    for {
+      keys <- Ref.of[IO, JWKSet](jwks(wipKey))
+      res  <- WipKeyResolver
+        .http[IO](platform(keys), maxBodyBytes = ByteLimit.applyUnsafe(10))
+        .flatMap(_.keysFor(metadataRegistration))
+    } yield assert(res.left.exists(_.contains("too large")))
+  }
 }

@@ -3,10 +3,11 @@ package wag.model
 import io.github.iltotore.iron.*
 import io.github.iltotore.iron.constraint.all.*
 
-// RefinedType needs `.value` to be used as a String, RefinedSubtype does not: see docs/refined-types.md.
+// All of these are subtypes of String or Int, so they can be used as one without `.value`. The reverse needs a check, and
+// no refined type can be used as another. See docs/refined-types.md.
 
 /** The issuer identifier of a WIP or an AS. Compared to `iss` and `aud` by simple string comparison, so it is kept
-  * exactly as written. A subtype of `String`, so it can be used wherever a `String` is expected.
+  * exactly as written.
   */
 type IssuerId = IssuerId.T
 object IssuerId extends RefinedSubtype[String, IssuerUrlConstraint] {
@@ -15,13 +16,13 @@ object IssuerId extends RefinedSubtype[String, IssuerUrlConstraint] {
 
 /** An https URL, e.g. a token endpoint or a JWK Set URL. */
 type HttpsUrl = HttpsUrl.T
-object HttpsUrl extends RefinedType[String, HttpsUrlConstraint] {
+object HttpsUrl extends RefinedSubtype[String, HttpsUrlConstraint] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
 /** A resource indicator (RFC 8707). */
 type ResourceUri = ResourceUri.T
-object ResourceUri extends RefinedType[String, ResourceUriConstraint] {
+object ResourceUri extends RefinedSubtype[String, ResourceUriConstraint] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
@@ -29,13 +30,13 @@ object ResourceUri extends RefinedType[String, ResourceUriConstraint] {
   * (section 4).
   */
 type AgentId = AgentId.T
-object AgentId extends RefinedType[String, Not[Blank]] {
+object AgentId extends RefinedSubtype[String, Not[Blank]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
 /** A `jti`: unique within one WIP registration, and never interpreted outside it (section 6.1). */
 type JwtId = JwtId.T
-object JwtId extends RefinedType[String, MinLength[1]] {
+object JwtId extends RefinedSubtype[String, MinLength[1]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
@@ -44,7 +45,7 @@ object JwtId extends RefinedType[String, MinLength[1]] {
   */
 type RegistrationId = RegistrationId.T
 object RegistrationId
-    extends RefinedType[String, Not[Blank] & DescribedAs[Match["[^/]+"], "Should not contain a slash"]] {
+    extends RefinedSubtype[String, Not[Blank] & DescribedAs[Match["[^/]+"], "Should not contain a slash"]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
@@ -52,7 +53,7 @@ object RegistrationId
   * base64url parts. Only the shape is checked here; whether to trust it is up to
   * [[wag.server.validation.WagValidator]].
   *
-  * A subtype of `String`, so it prints as is. It is a bearer credential: keep it out of logs.
+  * It prints as is, and it is a bearer credential: keep it out of logs.
   */
 type Assertion = Assertion.T
 object Assertion
@@ -65,7 +66,7 @@ object Assertion
 
 /** The name of a JWT claim. */
 type ClaimName = ClaimName.T
-object ClaimName extends RefinedType[String, Not[Blank]] {
+object ClaimName extends RefinedSubtype[String, Not[Blank]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
@@ -74,7 +75,7 @@ object ClaimName extends RefinedType[String, Not[Blank]] {
   */
 type PolicyClaimName = PolicyClaimName.T
 object PolicyClaimName
-    extends RefinedType[
+    extends RefinedSubtype[
       String,
       Not[Blank] & DescribedAs[Not[StrictEqual["nickname"]], "nickname MUST NOT be used for authorization"]
     ] {
@@ -83,7 +84,7 @@ object PolicyClaimName
 
 /** Display name of an Agent. Issuers SHOULD keep it to 64 characters (section 5.1). */
 type Nickname = Nickname.T
-object Nickname extends RefinedType[String, MaxLength[64]] {
+object Nickname extends RefinedSubtype[String, MaxLength[64]] {
   given CanEqual[T, T] = CanEqual.derived
 
   /** Recipients MAY truncate an over-long nickname. */
@@ -92,7 +93,7 @@ object Nickname extends RefinedType[String, MaxLength[64]] {
 
 /** One OAuth scope token: `1*( %x21 / %x23-5B / %x5D-7E )` (RFC 6749 section 3.3). */
 type ScopeToken = ScopeToken.T
-object ScopeToken extends RefinedType[String, Match["[\\x21\\x23-\\x5B\\x5D-\\x7E]+"]] {
+object ScopeToken extends RefinedSubtype[String, Match["[\\x21\\x23-\\x5B\\x5D-\\x7E]+"]] {
   given CanEqual[T, T] = CanEqual.derived
 
   /** A space-separated scope string. It must name at least one scope (RFC 6749 section 3.3), so that an empty string is
@@ -105,7 +106,7 @@ object ScopeToken extends RefinedType[String, Match["[\\x21\\x23-\\x5B\\x5D-\\x7
     }
 
   def render(scopes: Set[ScopeToken]): String =
-    scopes.toList.map(s => s.value: String).sorted.mkString(" ")
+    scopes.toList.sorted[String].mkString(" ")
 
   extension [A](as: List[A]) {
     private def traverseEither[B](f: A => Either[String, B]): Either[String, List[B]] =
@@ -117,12 +118,12 @@ object ScopeToken extends RefinedType[String, Match["[\\x21\\x23-\\x5B\\x5D-\\x7
 
 /** How many new Agents a registration accepts on first assertion (section 10). */
 type AgentLimit = AgentLimit.T
-object AgentLimit extends RefinedType[Int, Positive] {
+object AgentLimit extends RefinedSubtype[Int, Positive] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
 /** A positive byte count. */
 type ByteLimit = ByteLimit.T
-object ByteLimit extends RefinedType[Int, Positive] {
+object ByteLimit extends RefinedSubtype[Int, Positive] {
   given CanEqual[T, T] = CanEqual.derived
 }
