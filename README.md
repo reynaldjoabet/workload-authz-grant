@@ -28,6 +28,8 @@ replay protection, agent tracking, policy, token issuance, metadata and http4s r
   with diagrams of the flow, the JWT and the AS's checks.
 - [docs/wag-and-token-exchange.md](docs/wag-and-token-exchange.md): how WAG relates to OAuth 2.0
   Token Exchange (RFC 8693), and where the two meet.
+- [docs/wag-in-codex.md](docs/wag-in-codex.md): how OpenAI's Codex gets WAGs through a company's
+  broker, and what it would take to work with this library.
 
 ## Build and test
 
@@ -77,7 +79,7 @@ val policy = new ClaimMappingPolicy[IO](
   Map(
     acme.id -> List(
       PermissionRule(
-        PolicyClaim("roles"),
+        PolicyClaimName("roles"),
         "databases-team",
         ResourceUri.applyUnsafe("https://api.saas.example/"),
         Set(ScopeToken("tickets:read"))
@@ -97,7 +99,7 @@ val program: IO[Either[OAuthError, TokenResponse]] =
       new JwtAccessTokenIssuer[IO](config, asKey)
     )
     // An agent the AS has never heard of asks its WIP for a WAG ...
-    wag <- wip.mint(
+    wag <- wip.issueWag(
       AgentId("agent/7f3d9as3"),
       audience = config.issuer,
       claims = Map(ClaimName("roles") -> List("databases-team"))
@@ -120,18 +122,18 @@ list, so there are no cycles.
 src/main/scala/wag/
 ├── Wag.scala                          identifiers fixed by the draft (typ, grant type, URIs)
 ├── model/                             types both sides share
-│   ├── Identifiers.scala              iron refined types: IssuerId, AgentId, ScopeToken, ...
+│   ├── RefinedTypes.scala             iron refined types: IssuerId, AgentId, JwtId, ...
 │   ├── Constraints.scala              iron constraints for URLs and resource URIs
 │   └── DifferentiatingClaim.scala     claim + value that tell WIPs on one issuer apart
 ├── provider/                          the Platform side (section 5.1)
-│   └── WorkloadIdentityProvider.scala mints and signs WAGs, publishes keys and metadata
+│   └── WorkloadIdentityProvider.scala issues and signs WAGs, publishes keys and metadata
 └── server/                            the authorization server side
     ├── AuthorizationServerConfig.scala
     ├── registration/                  section 6.1: trusting a WIP
     │   ├── WipRegistration.scala      a WIP registration and its KeySource
     │   ├── WipRegistrations.scala     the trusted set; at most one match per assertion
     │   └── WipKeyResolver.scala       static keys, JWK Set URLs, RFC 8414 / OIDC metadata
-    ├── agent/                         section 6.2: identifying agents
+    ├── agent/                         sections 4 and 6.1: identifying agents
     │   ├── AgentKey.scala             (registration, sub), never sub alone
     │   └── AgentDirectory.scala       accepted on first assertion, optional cap
     ├── validation/                    sections 5.1 and 6.1: checking a WAG
@@ -140,10 +142,11 @@ src/main/scala/wag/
     │   ├── WagError.scala             why a WAG was rejected
     │   └── ReplayGuard.scala          single use by jti
     ├── policy/                        section 6.2: what an agent may get
-    │   ├── GrantPolicy.scala          the policy interface, Grant, PolicyDenial
+    │   ├── AuthorizationPolicy.scala  the policy interface, GrantedAccess, PolicyDenial
     │   └── ClaimMappingPolicy.scala   claims such as roles mapped to scopes per resource
     ├── token/                         sections 5 and 7: the token endpoint
-    │   ├── TokenEndpoint.scala        the jwt-bearer request and TokenResponse
+    │   ├── TokenRequest.scala         the jwt-bearer request: assertion, resource, scope
+    │   ├── TokenEndpoint.scala        handles a TokenRequest, returns a TokenResponse
     │   ├── AccessTokenIssuer.scala    signed JWT access tokens, capped at the WAG's exp
     │   └── OAuthError.scala           RFC 6749 errors that say who must act
     ├── metadata/                      section 8
@@ -158,18 +161,18 @@ The tests mirror this layout under `src/test/scala/wag/`, with shared fixtures i
 
 | Draft | Rule | Code |
 |---|---|---|
-| §4 | Agent Identifier: opaque, unique within the WIP, compared case-sensitively | `model.AgentId` |
-| §5 | `jwt-bearer`, `assertion`, `resource` RECOMMENDED, no client registration per agent, no refresh token | `server.token.TokenEndpoint` |
+| §4 | Agent Identifier: opaque, unique within the WIP, compared case-sensitively; records are kept by (registration, `sub`) | `model.AgentId`, `server.agent.AgentKey` |
+| §5 | `jwt-bearer`, `assertion`, `resource` RECOMMENDED, no client registration per agent, no refresh token | `server.token.TokenRequest`, `server.token.TokenEndpoint` |
 | §5.1 | `typ: oauth-wag+jwt`; `iss`, `sub`, `aud`, `exp`, `iat`, `jti` required; `scope`, `nickname` optional | `provider.WorkloadIdentityProvider`, `server.validation.WagValidator` |
-| §6.1 | Match exactly one registration by `iss`; keys only from that registration; reject other `typ` | `server.registration`, `server.validation.WagValidator` |
-| §6.2 | Agent = (registration, `sub`); local policy over claims, never `nickname` | `server.agent.AgentKey`, `server.policy`, `model.PolicyClaim` |
+| §6.1 | Match exactly one registration by `iss`; keys only from that registration; reject other `typ`; `sub` and `jti` only mean something within it | `server.registration`, `server.validation.WagValidator`, `server.agent.AgentKey`, `server.validation.ReplayGuard` |
+| §6.2 | Local policy over claims, never `nickname` | `server.policy`, `model.PolicyClaimName` |
 | §6.3 | WIPs that share an issuer are told apart by a differentiating claim | `model.DifferentiatingClaim`, `server.registration.WipRegistrations` |
 | §7 | `invalid_grant`, `invalid_scope`, `invalid_target`; say who must act | `server.token.OAuthError` |
 | §8 | `authorization_grant_profiles_supported` with the WAG profile | `server.metadata.AuthorizationServerMetadata` |
 | §10 | Cap new agents per registration; `nickname` is display only | `server.agent.AgentDirectory`, `model.Nickname` |
 
 The refined types in `model` make some of these rules impossible to break. For example,
-`PolicyClaim("nickname")` doesn't compile, and a JWK Set URL has to be an `HttpsUrl`.
+`PolicyClaimName("nickname")` doesn't compile, and a JWK Set URL has to be an `HttpsUrl`.
 
 ## Choices beyond the draft
 
@@ -191,7 +194,7 @@ The draft leaves these to the implementation. Each one is configurable or replac
 ## Not implemented
 
 - WAG issuance over the wire, such as a token exchange endpoint at the WIP. The draft leaves this
-  to the Platform; `WorkloadIdentityProvider.mint` is what such an endpoint would call.
+  to the Platform; `WorkloadIdentityProvider.issueWag` is what such an endpoint would call.
 - Proof of possession (DPoP, mTLS). The draft hasn't chosen a mechanism yet.
 - Acting on behalf of a user. The draft rules this out of scope.
 

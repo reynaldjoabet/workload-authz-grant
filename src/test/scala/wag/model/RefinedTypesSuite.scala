@@ -4,7 +4,7 @@ import io.github.iltotore.iron.*
 import munit.FunSuite
 
 import wag.model.*
-class IdentifiersSuite extends FunSuite {
+class RefinedTypesSuite extends FunSuite {
 
   test("issuer ids must be https URLs without query or fragment") {
     assert(IssuerId.either("https://acme.agents.platform.example").isRight)
@@ -18,6 +18,9 @@ class IdentifiersSuite extends FunSuite {
   test("the other refined types reject what the draft and RFCs rule out") {
     assert(AgentId.either("").isLeft)
     assert(AgentId.either("   ").isLeft)
+    assert(JwtId.either("").isLeft)
+    assert(Assertion.either("aGVhZGVy.Y2xhaW1z.c2ln-_").isRight)
+    assert(Assertion.either("aGVhZGVy.Y2xhaW1z.").isLeft) // unsigned
     assert(Nickname.either("x" * 65).isLeft)
     assertEquals((Nickname.truncate("x" * 100).value: String).length, 64)
     assert(ScopeToken.either("tickets:read").isRight)

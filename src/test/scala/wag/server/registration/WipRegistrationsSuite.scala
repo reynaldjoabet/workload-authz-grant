@@ -15,11 +15,11 @@ import wag.server.validation.*
 import wag.testkit.Fixtures.*
 class WipRegistrationsSuite extends FunSuite {
 
-  test("one registration per issuer needs no tenant claim") {
+  test("one registration per issuer needs no differentiating claim") {
     assert(WipRegistrations.of(acmeRegistration).isRight)
   }
 
-  test("a shared issuer without tenant claims could match twice, so it is refused") {
+  test("a shared issuer without differentiating claims could match twice, so it is refused") {
     val twin = acmeRegistration.copy(id = RegistrationId("twin"))
     assert(WipRegistrations.of(acmeRegistration, twin).isLeft)
   }
@@ -32,7 +32,7 @@ class WipRegistrationsSuite extends FunSuite {
     assert(WipRegistrations.of(acmeRegistration, tenanted).isLeft)
   }
 
-  test("a shared issuer needs one tenant claim name and distinct values") {
+  test("a shared issuer needs one differentiating claim name and distinct values") {
     def reg(id: String, claim: String, value: String) =
       acmeRegistration.copy(
         id = RegistrationId.applyUnsafe(id),
@@ -43,7 +43,7 @@ class WipRegistrationsSuite extends FunSuite {
     assert(WipRegistrations.of(reg("a", "tenant", "a"), reg("b", "tenant", "a")).isLeft)
   }
 
-  test("registration ids must be unique, and a tenant claim cannot be a profile claim") {
+  test("registration ids must be unique, and a differentiating claim cannot be a profile claim") {
     assert(WipRegistrations.of(acmeRegistration, acmeRegistration.copy(issuer = asIssuer)).isLeft)
     assert(
       WipRegistrations

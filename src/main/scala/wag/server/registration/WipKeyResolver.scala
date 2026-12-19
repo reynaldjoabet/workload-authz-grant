@@ -34,7 +34,7 @@ object WipKeyResolver {
 
   /** Supports only [[KeySource.Jwks]], for tests and setups with hand-entered keys. */
   def static[F[_]: Applicative]: WipKeyResolver[F] = new WipKeyResolver[F] {
-    def keysFor(reg: WipRegistration): F[Either[String, JWKSet]] = reg.keys match {
+    def keysFor(reg: WipRegistration): F[Either[String, JWKSet]] = reg.keySource match {
       case KeySource.Jwks(set) => set.asRight[String].pure[F]
       case other               => s"${reg.id}: key source $other needs an HTTP resolver".asLeft[JWKSet].pure[F]
     }
@@ -83,13 +83,13 @@ private final class HttpWipKeyResolver[F[_]: Async](
   import WipKeyResolver.*
 
   def keysFor(reg: WipRegistration): F[Either[String, JWKSet]] =
-    reg.keys match {
+    reg.keySource match {
       case KeySource.Jwks(set) => set.asRight[String].pure[F]
       case _                   => cached(reg, ttl)
     }
 
   def refresh(reg: WipRegistration): F[Either[String, JWKSet]] =
-    reg.keys match {
+    reg.keySource match {
       case KeySource.Jwks(set) => set.asRight[String].pure[F]
       case _                   => cached(reg, minRefreshInterval)
     }
@@ -109,7 +109,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
     } yield result
 
   private def fetch(reg: WipRegistration): F[Either[String, JWKSet]] =
-    reg.keys match {
+    reg.keySource match {
       case KeySource.Jwks(set)      => set.asRight[String].pure[F]
       case KeySource.JwksUrl(uri)   => fetchJwks(uri.value)
       case KeySource.IssuerMetadata =>

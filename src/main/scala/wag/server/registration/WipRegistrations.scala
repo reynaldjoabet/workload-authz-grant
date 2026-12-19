@@ -17,13 +17,13 @@ final class WipRegistrations private (all: List[WipRegistration]) {
   def list: List[WipRegistration] = all
 
   /** Every registration this claims set matches: same `iss` (simple string comparison) and, if the registration names a
-    * tenant claim, that claim with the registered value.
+    * differentiating claim, that claim with the registered value.
     */
   def matching(claims: JWTClaimsSet): List[WipRegistration] = {
     val iss = Option(claims.getIssuer)
     all.filter { reg =>
       iss.contains(reg.issuer.value) && reg.differentiatingClaim.forall { t =>
-        stringClaim(claims, t.claim).contains(t.value)
+        stringClaim(claims, t.name).contains(t.value)
       }
     }
   }
@@ -51,21 +51,21 @@ object WipRegistrations {
   private def checkOne(reg: WipRegistration): Option[String] =
     // https JWK Set URLs and a positive agent cap are guaranteed by their types.
     reg.differentiatingClaim.collect {
-      case t if Wag.ReservedClaims.contains(t.claim.value) => s"${reg.id}: ${t.claim} cannot be a differentiating claim"
+      case t if Wag.ReservedClaims.contains(t.name.value) => s"${reg.id}: ${t.name} cannot be a differentiating claim"
     }
 
   private def checkSharedIssuers(regs: List[WipRegistration]): Either[String, Unit] = {
     val problems = regs.groupBy(_.issuer).toList.flatMap { case (issuer, group) =>
       if (group.sizeIs == 1) Nil
       else {
-        val tenants = group.map(_.differentiatingClaim)
-        if (tenants.exists(_.isEmpty))
+        val claims = group.map(_.differentiatingClaim)
+        if (claims.exists(_.isEmpty))
           List(s"$issuer is shared by several registrations; each one must name a differentiating claim")
         else {
-          val ts = tenants.flatten
-          if (ts.map(_.claim).distinct.sizeIs > 1)
+          val named = claims.flatten
+          if (named.map(_.name).distinct.sizeIs > 1)
             List(s"$issuer: registrations must all use the same differentiating claim")
-          else if (ts.map(_.value).distinct.sizeIs < ts.size)
+          else if (named.map(_.value).distinct.sizeIs < named.size)
             List(s"$issuer: two registrations have the same differentiating value")
           else Nil
         }

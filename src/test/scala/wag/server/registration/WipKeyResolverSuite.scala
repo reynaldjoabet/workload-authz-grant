@@ -25,7 +25,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
   private given CanEqual[Method, Method]     = CanEqual.derived
   private given CanEqual[Uri.Path, Uri.Path] = CanEqual.derived
 
-  private val metadataRegistration = acmeRegistration.copy(keys = KeySource.IssuerMetadata)
+  private val metadataRegistration = acmeRegistration.copy(keySource = KeySource.IssuerMetadata)
 
   /** A fake WIP that serves RFC 8414 metadata (or only OIDC discovery) and a JWK Set. */
   private def platform(keys: Ref[IO, JWKSet], metadataIssuer: String = wipIssuer.value, oidcOnly: Boolean = false) = {
@@ -66,7 +66,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     for {
       keys <- Ref.of[IO, JWKSet](jwks(wipKey))
       ep   <- endpointWith(platform(keys))
-      res  <- wip().mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      res  <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
     } yield expectToken(res)
   }
 
@@ -74,7 +74,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     for {
       keys <- Ref.of[IO, JWKSet](jwks(wipKey))
       ep   <- endpointWith(platform(keys, oidcOnly = true))
-      res  <- wip().mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      res  <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
     } yield expectToken(res)
   }
 
@@ -82,7 +82,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     for {
       keys <- Ref.of[IO, JWKSet](jwks(wipKey))
       ep   <- endpointWith(platform(keys, metadataIssuer = "https://elsewhere.example"))
-      res  <- wip().mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      res  <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
     } yield assert(errorOf(res, "temporarily_unavailable").description.contains("differs"))
   }
 
@@ -91,9 +91,9 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     for {
       keys   <- Ref.of[IO, JWKSet](jwks(wipKey))
       ep     <- endpointWith(platform(keys), minRefresh = Duration.Zero)
-      before <- wip().mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      before <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
       _      <- keys.set(jwks(newKey)) // the Platform rotates; the AS has the old set cached
-      after  <- wip(key = newKey).mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      after  <- wip(key = newKey).issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
     } yield { expectToken(before); expectToken(after) }
   }
 
@@ -101,9 +101,11 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     for {
       keys <- Ref.of[IO, JWKSet](jwks(wipKey))
       ep   <- endpointWith(platform(keys), minRefresh = 1.hour)
-      _    <- wip().mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      _    <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
       _    <- keys.set(jwks(ecKey("key-2026-11")))
-      res  <- wip(key = ecKey("key-2026-11")).mint(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      res  <- wip(key = ecKey("key-2026-11"))
+        .issueWag(agentId, asIssuer, claims = roles)
+        .flatMap(w => ep.handle(form(w)))
     } yield expectError(res, "invalid_grant")
   }
 }

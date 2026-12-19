@@ -8,6 +8,7 @@ import com.nimbusds.jose.jwk.{ECKey, JWKSet}
 import com.nimbusds.jose.{JOSEObjectType, JWSHeader}
 import com.nimbusds.jwt.{JWTClaimsSet, SignedJWT}
 import io.circe.Json
+import java.time.Instant
 import java.util.{Date, UUID}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
@@ -20,7 +21,7 @@ type ClaimValue = String | List[String]
 
 /** The Platform side: the Workload Identity Provider that issues WAGs (section 5.1).
   *
-  * How an Agent asks for a WAG is out of scope for the draft. This class only mints them; put it behind whatever the
+  * How an Agent asks for a WAG is out of scope for the draft. This class only issues them; put it behind whatever the
   * Platform uses, e.g. RFC 8693 token exchange with `requested_token_type` = [[Wag.TokenTypeUri]].
   *
   * @param differentiatingClaim
@@ -36,7 +37,7 @@ final class WorkloadIdentityProvider[F[_]: Sync](
   private val signer = new ECDSASigner(signingKey)
   private val header =
     new JWSHeader.Builder(ECDSA.resolveAlgorithm(signingKey.getCurve))
-      .`type`(new JOSEObjectType(Wag.MediaType))
+      .`type`(new JOSEObjectType(Wag.JwtType))
       .keyID(signingKey.getKeyID)
       .build()
 
@@ -47,41 +48,53 @@ final class WorkloadIdentityProvider[F[_]: Sync](
   def metadata(jwksUri: HttpsUrl): Json =
     Json.obj("issuer" -> Json.fromString(issuer.value), "jwks_uri" -> Json.fromString(jwksUri.value))
 
-  /** A WAG naming `agent`, for the AS whose issuer id is `audience`. */
-  def mint(
+  /** A WAG naming `agent`, for the AS whose issuer id is `audience`.
+    *
+    * @param notAfter
+    *   the latest `exp` allowed. The WAG expires at the earlier of this and `lifetime` from now, so a broker can pass
+    *   the `exp` of the WAG it received. Fails if that leaves no time, since `exp` has whole-second precision.
+    */
+  def issueWag(
       agent: AgentId,
       audience: IssuerId,
       scope: Set[ScopeToken] = Set.empty,
       nickname: Option[Nickname] = None,
-      claims: Map[ClaimName, ClaimValue] = Map.empty
+      claims: Map[ClaimName, ClaimValue] = Map.empty,
+      notAfter: Option[Instant] = None
   ): F[String] = {
-    val reserved = Wag.ReservedClaims ++ differentiatingClaim.map(_.claim.value)
+    val reserved = Wag.ReservedClaims ++ differentiatingClaim.map(_.name.value)
     val clash    = claims.keySet.map(c => c.value: String).intersect(reserved)
     if (clash.nonEmpty)
       Sync[F].raiseError(new IllegalArgumentException(s"claims reuse reserved names: ${clash.mkString(", ")}"))
     else
       Clock[F].realTimeInstant.flatMap { now =>
-        Sync[F].delay {
-          val base = new JWTClaimsSet.Builder()
-            .issuer(issuer.value)
-            .subject(agent.value)
-            .audience(audience.value)
-            .issueTime(Date.from(now))
-            .expirationTime(Date.from(now.plusMillis(lifetime.toMillis)))
-            .jwtID(UUID.randomUUID().toString)
-          val withScope  = if (scope.isEmpty) base else base.claim("scope", ScopeToken.render(scope))
-          val withNick   = nickname.fold(withScope)(n => withScope.claim("nickname", n.value))
-          val withTenant = differentiatingClaim.fold(withNick)(t => withNick.claim(t.claim.value, t.value))
-          val all        = claims.foldLeft(withTenant) { case (b, (name, value)) =>
-            value match {
-              case s: String                  => b.claim(name.value, s)
-              case l: List[String] @unchecked => b.claim(name.value, l.asJava)
+        val byLifetime = now.plusMillis(lifetime.toMillis)
+        val expiresAt  = notAfter.filter(_.isBefore(byLifetime)).getOrElse(byLifetime)
+        // JWT times are whole seconds here, so compare what will be written.
+        if (notAfter.exists(_.getEpochSecond <= now.getEpochSecond))
+          Sync[F].raiseError(new IllegalArgumentException(s"notAfter leaves no time for the WAG: $expiresAt"))
+        else
+          Sync[F].delay {
+            val base = new JWTClaimsSet.Builder()
+              .issuer(issuer.value)
+              .subject(agent.value)
+              .audience(audience.value)
+              .issueTime(Date.from(now))
+              .expirationTime(Date.from(expiresAt))
+              .jwtID(UUID.randomUUID().toString)
+            val withScope           = if (scope.isEmpty) base else base.claim("scope", ScopeToken.render(scope))
+            val withNick            = nickname.fold(withScope)(n => withScope.claim("nickname", n.value))
+            val withDifferentiating = differentiatingClaim.fold(withNick)(t => withNick.claim(t.name.value, t.value))
+            val all                 = claims.foldLeft(withDifferentiating) { case (b, (name, value)) =>
+              value match {
+                case s: String                  => b.claim(name.value, s)
+                case l: List[String] @unchecked => b.claim(name.value, l.asJava)
+              }
             }
+            val jwt = new SignedJWT(header, all.build())
+            jwt.sign(signer)
+            jwt.serialize()
           }
-          val jwt = new SignedJWT(header, all.build())
-          jwt.sign(signer)
-          jwt.serialize()
-        }
       }
   }
 }

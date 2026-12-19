@@ -12,13 +12,13 @@ import java.util.{Date, UUID}
 
 import wag.model.*
 import wag.server.AuthorizationServerConfig
-import wag.server.policy.Grant
+import wag.server.policy.GrantedAccess
 import wag.server.validation.ValidatedWag
 final case class IssuedToken(value: String, expiresInSeconds: Long, scope: Set[ScopeToken])
 
 /** Mints the access token. Its format is the AS's business; the draft does not define it. */
 trait AccessTokenIssuer[F[_]] {
-  def issue(wag: ValidatedWag, grant: Grant): F[IssuedToken]
+  def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedToken]
 }
 
 /** Signed JWT access tokens.
@@ -40,7 +40,7 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
   /** For resource servers that verify the tokens. */
   def publicJwks: JWKSet = new JWKSet(signingKey.toPublicJWK)
 
-  def issue(wag: ValidatedWag, grant: Grant): F[IssuedToken] =
+  def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedToken] =
     Clock[F].realTimeInstant.flatMap { now =>
       val byTtl  = now.plusMillis(config.accessTokenTtl.toMillis)
       val capped = if (wag.claims.expiresAt.isBefore(byTtl)) wag.claims.expiresAt else byTtl
@@ -54,11 +54,11 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
           .issueTime(Date.from(now))
           .expirationTime(Date.from(exp))
           .jwtID(UUID.randomUUID().toString)
-          .claim("scope", ScopeToken.render(grant.scope))
-        val claims = grant.resource.fold(builder)(r => builder.audience(r.value)).build()
+          .claim("scope", ScopeToken.render(access.scope))
+        val claims = access.resource.fold(builder)(r => builder.audience(r.value)).build()
         val jwt    = new SignedJWT(header, claims)
         jwt.sign(signer)
-        IssuedToken(jwt.serialize(), secondsBetween(now, exp), grant.scope)
+        IssuedToken(jwt.serialize(), secondsBetween(now, exp), access.scope)
       }
     }
 

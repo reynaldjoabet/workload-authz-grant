@@ -30,7 +30,7 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
   test("POST /token returns a bearer token, no refresh token, and no-store") {
     for {
       routes    <- app
-      assertion <- wip().mint(agentId, asIssuer, claims = roles)
+      assertion <- wip().issueWag(agentId, asIssuer, claims = roles)
       resp <- routes.run(post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> assertion, "resource" -> apiUrl)))
       body <- resp.as[Json]
     } yield {

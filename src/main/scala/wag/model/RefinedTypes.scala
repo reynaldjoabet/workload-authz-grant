@@ -31,9 +31,30 @@ object AgentId extends RefinedType[String, Not[Blank]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
+/** A `jti`: unique within one WIP registration, and never interpreted outside it (section 6.1). */
+type JwtId = JwtId.T
+object JwtId extends RefinedType[String, MinLength[1]] {
+  given CanEqual[T, T] = CanEqual.derived
+}
+
 /** The AS's local name for one WIP registration. */
 type RegistrationId = RegistrationId.T
 object RegistrationId extends RefinedType[String, Not[Blank]] {
+  given CanEqual[T, T] = CanEqual.derived
+}
+
+/** The `assertion` parameter of a token request: a signed JWT in compact form (RFC 7515 section 7.1), three non-empty
+  * base64url parts. Only the shape is checked here; whether to trust it is up to
+  * [[wag.server.validation.WagValidator]].
+  *
+  * A subtype of `String`, so it prints as is. It is a bearer credential: keep it out of logs.
+  */
+type Assertion = Assertion.T
+object Assertion
+    extends RefinedSubtype[
+      String,
+      DescribedAs[Match["[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"], "Should be a signed JWT in compact form"]
+    ] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
@@ -46,8 +67,8 @@ object ClaimName extends RefinedType[String, Not[Blank]] {
 /** A claim name that authorization policy may read. `nickname` is excluded by the type: it MUST NOT be used in
   * authorization decisions (section 10).
   */
-type PolicyClaim = PolicyClaim.T
-object PolicyClaim
+type PolicyClaimName = PolicyClaimName.T
+object PolicyClaimName
     extends RefinedType[
       String,
       Not[Blank] & DescribedAs[Not[StrictEqual["nickname"]], "nickname MUST NOT be used for authorization"]

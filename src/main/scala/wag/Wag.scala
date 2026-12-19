@@ -3,8 +3,10 @@ package wag
 /** Identifiers fixed by draft-carleton-workload-authz-grant-02. */
 object Wag {
 
-  /** JOSE `typ` header value a WAG MUST carry (section 5.1, IANA 11.1). */
-  val MediaType: String = "oauth-wag+jwt"
+  /** JOSE `typ` header value a WAG MUST carry (section 5.1). The registered media type is this with an `application/`
+    * prefix (IANA 11.1).
+    */
+  val JwtType: String = "oauth-wag+jwt"
 
   /** The RFC 7523 grant type the WAG is presented with (section 5). */
   val GrantType: String = "urn:ietf:params:oauth:grant-type:jwt-bearer"

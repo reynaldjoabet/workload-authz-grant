@@ -50,7 +50,7 @@ object Fixtures {
   val rules: Map[RegistrationId, List[PermissionRule]] =
     Map(
       acme -> List(
-        PermissionRule(PolicyClaim("roles"), "databases-team", api, scopes("tickets:read", "comments:write"))
+        PermissionRule(PolicyClaimName("roles"), "databases-team", api, scopes("tickets:read", "comments:write"))
       )
     )
 
@@ -92,7 +92,7 @@ object Fixtures {
   def craft(
       key: ECKey = wipKey,
       claimSet: JWTClaimsSet = claims().build(),
-      typ: Option[String] = Some(Wag.MediaType),
+      typ: Option[String] = Some(Wag.JwtType),
       header: JWSHeader.Builder => JWSHeader.Builder = identity
   ): String = {
     val base  = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.getKeyID)

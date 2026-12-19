@@ -1,9 +1,12 @@
 package wag.provider
 
+import cats.effect.IO
 import com.nimbusds.jose.crypto.ECDSAVerifier
 import com.nimbusds.jwt.SignedJWT
 import io.github.iltotore.iron.*
+import java.time.Instant
 import munit.CatsEffectSuite
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 import wag.Wag
@@ -18,9 +21,9 @@ import wag.server.validation.*
 import wag.testkit.Fixtures.*
 class WorkloadIdentityProviderSuite extends CatsEffectSuite {
 
-  test("a minted WAG has the header and claims of section 5.1") {
+  test("an issued WAG has the header and claims of section 5.1") {
     wip(Some(DifferentiatingClaim(ClaimName("tenant"), "acme")))
-      .mint(
+      .issueWag(
         agentId,
         asIssuer,
         scopes("tickets:read", "comments:write"),
@@ -31,7 +34,7 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
         val jwt = SignedJWT.parse(s)
         val h   = jwt.getHeader
         val c   = jwt.getJWTClaimsSet
-        assertEquals(h.getType.getType, Wag.MediaType)
+        assertEquals(h.getType.getType, Wag.JwtType)
         assertEquals(h.getAlgorithm.getName, "ES256")
         assertEquals(h.getKeyID, "key-2026-10")
         assert(jwt.verify(new ECDSAVerifier(wipKey.toPublicJWK)))
@@ -49,8 +52,8 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
 
   test("each WAG gets a fresh jti") {
     for {
-      a <- wip().mint(agentId, asIssuer)
-      b <- wip().mint(agentId, asIssuer)
+      a <- wip().issueWag(agentId, asIssuer)
+      b <- wip().issueWag(agentId, asIssuer)
     } yield assertNotEquals(SignedJWT.parse(a).getJWTClaimsSet.getJWTID, SignedJWT.parse(b).getJWTClaimsSet.getJWTID)
   }
 
@@ -58,15 +61,43 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
     assert(
       compileErrors("Nickname(\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\")").nonEmpty
     ) // 65
-    wip().mint(agentId, asIssuer, nickname = Some(Nickname.truncate("x" * 100))).map { s =>
+    wip().issueWag(agentId, asIssuer, nickname = Some(Nickname.truncate("x" * 100))).map { s =>
       assertEquals(SignedJWT.parse(s).getJWTClaimsSet.getStringClaim("nickname").length, 64)
     }
   }
 
   test("extra claims cannot override the claims the profile defines") {
     interceptIO[IllegalArgumentException](
-      wip().mint(agentId, asIssuer, claims = Map(ClaimName("sub") -> "agent/other"))
+      wip().issueWag(agentId, asIssuer, claims = Map(ClaimName("sub") -> "agent/other"))
     )
+  }
+
+  private def issueUntil(notAfter: Instant): IO[Instant] =
+    wip()
+      .issueWag(agentId, asIssuer, notAfter = Some(notAfter))
+      .map(s => SignedJWT.parse(s).getJWTClaimsSet.getExpirationTime.toInstant)
+
+  test("notAfter shortens a WAG that would outlive it") {
+    for {
+      now <- IO.realTimeInstant
+      limit = now.plusSeconds(30)
+      exp <- issueUntil(limit)
+    } yield assertEquals(exp.getEpochSecond, limit.getEpochSecond)
+  }
+
+  test("notAfter never extends the provider's lifetime") {
+    for {
+      now <- IO.realTimeInstant
+      exp <- issueUntil(now.plusSeconds(3600))
+    } yield assert(exp.isBefore(now.plusSeconds(330)), s"exp $exp")
+  }
+
+  test("a notAfter that has been reached is refused") {
+    List(0.seconds, 10.seconds).foldLeft(IO.unit) { (done, ago) =>
+      done *> IO.realTimeInstant.flatMap { now =>
+        interceptIO[IllegalArgumentException](issueUntil(now.minusMillis(ago.toMillis))).void
+      }
+    }
   }
 
   test("only public keys are published") {

@@ -30,7 +30,7 @@ object KeySource {
 final case class WipRegistration(
     id: RegistrationId,
     issuer: IssuerId,
-    keys: KeySource,
+    keySource: KeySource,
     differentiatingClaim: Option[DifferentiatingClaim] = None,
     maxAgents: Option[AgentLimit] = None
 )

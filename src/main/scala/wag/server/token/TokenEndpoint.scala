@@ -4,11 +4,10 @@ import cats.data.EitherT
 import cats.effect.Sync
 import cats.syntax.all.*
 
-import wag.Wag
 import wag.model.*
 import wag.server.AuthorizationServerConfig
 import wag.server.agent.AgentDirectory
-import wag.server.policy.GrantPolicy
+import wag.server.policy.AuthorizationPolicy
 import wag.server.registration.{WipKeyResolver, WipRegistrations}
 import wag.server.validation.{ReplayGuard, ValidatedWag, WagValidator}
 
@@ -26,36 +25,24 @@ final case class TokenResponse(accessToken: String, expiresIn: Long, scope: Set[
 final class TokenEndpoint[F[_]: Sync](
     config: AuthorizationServerConfig,
     validator: WagValidator[F],
-    policy: GrantPolicy[F],
+    policy: AuthorizationPolicy[F],
     tokens: AccessTokenIssuer[F]
 ) {
 
   private type Result[A] = EitherT[F, OAuthError, A]
 
-  /** @param form
-    *   the decoded application/x-www-form-urlencoded body, every value of every parameter
-    */
-  def handle(form: Map[String, List[String]]): F[Either[OAuthError, TokenResponse]] = {
+  /** Handles a form body, decoded but not yet checked: see [[TokenRequest.fromForm]]. */
+  def handle(form: Map[String, List[String]]): F[Either[OAuthError, TokenResponse]] =
+    TokenRequest.fromForm(form).fold(e => e.asLeft[TokenResponse].pure[F], handle)
+
+  def handle(request: TokenRequest): F[Either[OAuthError, TokenResponse]] = {
     val flow: Result[TokenResponse] = for {
-      grantType <- EitherT.fromEither[F](required(form, "grant_type"))
-      _         <- EitherT.fromEither[F](
-        Either.cond(
-          grantType == Wag.GrantType,
-          (),
-          OAuthError.unsupportedGrantType(s"unsupported grant_type $grantType")
-        )
-      )
-      assertion <- EitherT.fromEither[F](required(form, "assertion"))
-      resource  <- EitherT.fromEither[F](resourceOf(form))
-      scopeArg  <- EitherT.fromEither[F](optional(form, "scope"))
-      narrowed  <- EitherT.fromEither[F](
-        scopeArg.traverse(ScopeToken.parse).leftMap(e => OAuthError("invalid_scope", s"malformed scope: $e"))
-      )
-      wag       <- EitherT(validator.validate(assertion)).leftMap(OAuthError.fromWag(_, config.errorUri))
-      requested <- EitherT.fromEither[F](requestedScope(wag, narrowed))
-      grant     <- EitherT(policy.decide(wag, resource, requested))
+      _         <- EitherT.fromEither[F](checkResource(request))
+      wag       <- EitherT(validator.validate(request.assertion)).leftMap(OAuthError.fromWag(_, config.errorUri))
+      requested <- EitherT.fromEither[F](requestedScope(wag, request.scope))
+      access    <- EitherT(policy.decide(wag, request.resource, requested))
         .leftMap(OAuthError.fromPolicy(_, wag.agent, config.errorUri))
-      token <- EitherT.liftF(tokens.issue(wag, grant))
+      token <- EitherT.liftF(tokens.issue(wag, access))
     } yield TokenResponse(token.value, token.expiresInSeconds, token.scope)
     flow.value
   }
@@ -80,25 +67,12 @@ final class TokenEndpoint[F[_]: Sync](
     }
 
   /** `resource` is RECOMMENDED; the AS MAY refuse a request that lacks it (RFC 8707). */
-  private def resourceOf(form: Map[String, List[String]]): Either[OAuthError, Option[ResourceUri]] =
-    form.getOrElse("resource", Nil) match {
-      case Nil if config.requireResource => Left(OAuthError("invalid_target", "the resource parameter is required"))
-      case Nil                           => Right(None)
-      case r :: Nil                      =>
-        ResourceUri.either(r).bimap(e => OAuthError("invalid_target", s"resource: $e"), Some(_))
-      case _ => Left(OAuthError("invalid_target", "only one resource per request is supported"))
-    }
-
-  // RFC 6749 section 3.2: request parameters MUST NOT be included more than once.
-  private def optional(form: Map[String, List[String]], name: String): Either[OAuthError, Option[String]] =
-    form.getOrElse(name, Nil) match {
-      case Nil      => Right(None)
-      case v :: Nil => Right(Some(v))
-      case _        => Left(OAuthError.invalidRequest(s"$name appears more than once"))
-    }
-
-  private def required(form: Map[String, List[String]], name: String): Either[OAuthError, String] =
-    optional(form, name).flatMap(_.filter(_.nonEmpty).toRight(OAuthError.invalidRequest(s"$name is missing")))
+  private def checkResource(request: TokenRequest): Either[OAuthError, Unit] =
+    Either.cond(
+      !config.requireResource || request.resource.isDefined,
+      (),
+      OAuthError("invalid_target", "the resource parameter is required")
+    )
 }
 
 object TokenEndpoint {
@@ -108,7 +82,7 @@ object TokenEndpoint {
       config: AuthorizationServerConfig,
       registrations: WipRegistrations,
       keys: WipKeyResolver[F],
-      policy: GrantPolicy[F],
+      policy: AuthorizationPolicy[F],
       tokens: AccessTokenIssuer[F]
   ): F[TokenEndpoint[F]] =
     for {

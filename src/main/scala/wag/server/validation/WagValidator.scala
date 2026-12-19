@@ -29,7 +29,7 @@ final class WagValidator[F[_]: Sync](
 
   private type Result[A] = EitherT[F, WagError, A]
 
-  def validate(assertion: String): F[Either[WagError, ValidatedWag]] = {
+  def validate(assertion: Assertion): F[Either[WagError, ValidatedWag]] = {
     val checks: Result[ValidatedWag] = for {
       now    <- EitherT.liftF(Clock[F].realTimeInstant)
       jwt    <- EitherT.fromEither[F](parse(assertion))
@@ -48,7 +48,7 @@ final class WagValidator[F[_]: Sync](
     checks.value
   }
 
-  private def parse(assertion: String): Either[WagError, SignedJWT] =
+  private def parse(assertion: Assertion): Either[WagError, SignedJWT] =
     if (assertion.length > config.maxAssertionBytes.value) Left(WagError.Malformed("assertion too large"))
     else
       Try(SignedJWT.parse(assertion)).toEither.leftMap(e => WagError.Malformed(s"not a signed JWT: ${e.getMessage}"))
@@ -72,7 +72,7 @@ final class WagValidator[F[_]: Sync](
     val ok    = found.exists { t =>
       val lower = t.toLowerCase(Locale.ROOT)
       val full  = if (lower.contains("/")) lower else s"application/$lower"
-      full == s"application/${Wag.MediaType}"
+      full == s"application/${Wag.JwtType}"
     }
     Either.cond(ok, (), WagError.WrongType(found))
   }
@@ -154,7 +154,7 @@ final class WagValidator[F[_]: Sync](
         case Some(nbf) if nbf.isAfter(now.plusMillis(skew)) => Left(invalid("nbf is in the future"))
         case _                                              => Right(())
       }
-      jti      <- Option(c.getJWTID).filter(_.nonEmpty).toRight(invalid("jti is missing"))
+      jti      <- JwtId.either(Option(c.getJWTID).getOrElse("")).leftMap(_ => invalid("jti is missing"))
       scopeStr <- stringClaim(c, "scope")
       scope    <- scopeStr.traverse(ScopeToken.parse).leftMap(e => invalid(s"scope: $e"))
       nickname <- stringClaim(c, "nickname").map(_.map(Nickname.truncate))

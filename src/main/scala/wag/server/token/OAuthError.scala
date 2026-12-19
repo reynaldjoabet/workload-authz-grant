@@ -36,7 +36,7 @@ object OAuthError {
         OAuthError("temporarily_unavailable", s"keys of the Workload Identity Provider unavailable: $reason", None, 503)
       case Malformed(reason) => OAuthError("invalid_grant", s"${Platform}malformed assertion: $reason")
       case WrongType(found)  =>
-        OAuthError("invalid_grant", s"${Platform}typ must be ${Wag.MediaType}, got ${found.getOrElse("none")}")
+        OAuthError("invalid_grant", s"${Platform}typ must be ${Wag.JwtType}, got ${found.getOrElse("none")}")
       case DisallowedAlgorithm(a) => OAuthError("invalid_grant", s"${Platform}signing algorithm $a not accepted")
       case NoMatchingKey => OAuthError("invalid_grant", s"${Platform}no registered key matches the assertion header")
       case BadSignature  => OAuthError("invalid_grant", s"${Platform}signature does not verify")

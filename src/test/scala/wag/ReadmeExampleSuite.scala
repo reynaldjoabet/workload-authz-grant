@@ -35,7 +35,7 @@ class ReadmeExampleSuite extends CatsEffectSuite {
       Map(
         acme.id -> List(
           PermissionRule(
-            PolicyClaim("roles"),
+            PolicyClaimName("roles"),
             "databases-team",
             ResourceUri.applyUnsafe("https://api.saas.example/"),
             Set(ScopeToken("tickets:read"))
@@ -55,7 +55,7 @@ class ReadmeExampleSuite extends CatsEffectSuite {
           new JwtAccessTokenIssuer[IO](config, asKey)
         )
         // An agent the AS has never heard of asks its WIP for a WAG ...
-        wag <- wip.mint(
+        wag <- wip.issueWag(
           AgentId("agent/7f3d9as3"),
           audience = config.issuer,
           claims = Map(ClaimName("roles") -> List("databases-team"))
