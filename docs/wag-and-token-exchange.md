@@ -102,6 +102,44 @@ from, has the same shape for users. The client uses token exchange at the enterp
 ID-JAG, then presents it with `jwt-bearer` at the resource's AS. WAG reuses ID-JAG's `aud`,
 `scope` and `tenant` claim rules and its `authorization_grant_profiles_supported` metadata.
 
+## What the WAG token type is for
+
+The draft registers a token type URI for WAGs and mentions token exchange only as an example of
+where it is used. Section 5 says:
+
+> Where a token type identifier is needed for a Workload Authorization Grant, the value
+> `urn:ietf:params:oauth:token-type:wag` (Section 11.2) is used; for example, a Workload
+> Identity Provider that issues Workload Authorization Grants by token exchange [RFC8693] would use
+> it as `requested_token_type` and `issued_token_type`. How an Agent obtains a Workload
+> Authorization Grant is otherwise out of scope.
+
+So token exchange isn't required. But if a WIP uses it to issue WAGs, this is the name to use. It is
+a standard name for "this kind of token", and it appears twice in an exchange with the WIP:
+
+```text
+Agent ──► WIP   requested_token_type = urn:ietf:params:oauth:token-type:wag
+                "give me a WAG"
+
+WIP ──► Agent   issued_token_type    = urn:ietf:params:oauth:token-type:wag
+                "this is a WAG"
+```
+
+The draft doesn't say why it was added. A likely reason is that a WIP may issue several kinds of
+token, and the generic `urn:ietf:params:oauth:token-type:jwt` only says "some JWT". Without a shared
+name, each Platform would invent its own, and client code wouldn't work across them.
+
+It is easy to confuse with three other identifiers:
+
+| Identifier | Where it is used | Needed for WAG? |
+|---|---|---|
+| `urn:ietf:params:oauth:token-type:wag` | Token exchange parameters, when getting a WAG | Only where a token type is needed |
+| `oauth-wag+jwt` | The `typ` header inside the WAG | Yes, and the AS checks it |
+| `urn:ietf:params:oauth:grant-type:jwt-bearer` | `grant_type` in the request that sends the WAG to the AS | Yes |
+| `urn:ietf:params:oauth:grant-profile:wag` | AS metadata (`authorization_grant_profiles_supported`) | Only to advertise support |
+
+The token type URI appears neither inside the WAG nor in the `jwt-bearer` request. An agent that is
+handed its WAG at launch never uses it.
+
 ## How the agent gets its first token
 
 Hop 1 needs a `subject_token`, so where does that one come from? **The Platform provides it when it
@@ -271,6 +309,10 @@ access token lifetime) are written for that grant.
 An AS that accepts WAGs through token exchange would be using its own extension. Interoperable
 clients should use `jwt-bearer`.
 
+OpenAI's Codex has client code for a related extension: it sends a WAG as `subject_token` to a
+company's broker and gets back another WAG, signed by the broker, for a partner's AS. The partner's
+AS can still use `jwt-bearer` as the draft defines it. See [WAG in Codex](wag-in-codex.md).
+
 ## Acting for a user: token exchange with delegation
 
 When an agent acts on behalf of a user, the flow to use is token exchange, specifically
@@ -351,7 +393,7 @@ open issue.
 ## In this repository
 
 - `wag.Wag.TokenTypeUri` holds `urn:ietf:params:oauth:token-type:wag`.
-- `wag.provider.WorkloadIdentityProvider.mint` is what a WIP's token exchange endpoint would call
+- `wag.provider.WorkloadIdentityProvider.issueWag` is what a WIP's token exchange endpoint would call
   once it has checked the `subject_token`. That endpoint isn't implemented here, because the draft
   leaves WAG issuance to the Platform.
 - `wag.server.token.TokenEndpoint` implements hop 2, the `jwt-bearer` grant, and returns

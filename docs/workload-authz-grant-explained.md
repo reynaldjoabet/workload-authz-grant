@@ -236,6 +236,22 @@ Why the claims are shaped this way:
   against. The meaning is local: `databases-team` from WIP X does not have to mean the same thing as
   `databases-team` from WIP Y.
 
+### Why it is called a grant
+
+In OAuth, and in this draft, "grant" means **what the client presents**, so the WAG itself is the
+grant: Workload Authorization *Grant*. It is not the access the agent ends up with.
+
+| Term | What it is |
+|---|---|
+| Grant (or authorization grant) | What the agent presents to the AS: here, the WAG |
+| Assertion | The same JWT, named after the `assertion` parameter that carries it |
+| Grant type | How it is presented: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` |
+| Access token | What the AS returns if it accepts the grant |
+
+The verb is the confusing part: the agent presents a *grant*, and the AS then *grants* some scopes.
+To keep them apart, this repository calls the result `GrantedAccess`: the scopes and resource that
+the AS's `AuthorizationPolicy` allowed.
+
 ## 5. What the AS checks
 
 The draft gives these as MUST rules in one paragraph, not as numbered steps. The order below
@@ -361,7 +377,7 @@ mint for every other agent, so protect it as the most privileged component.
 If everything runs in one trust domain and the AS doesn't need to tell agents apart, WAG adds
 little. One ordinary OAuth client using `private_key_jwt` is simpler.
 
-In this repository, `wag.provider.WorkloadIdentityProvider.mint` signs whatever `agent` and `claims`
+In this repository, `wag.provider.WorkloadIdentityProvider.issueWag` signs whatever `agent` and `claims`
 it is given, and holds the key in memory. Steps 1 to 3 are up to the code that calls it.
 
 ## 6. Discovery and how WAG fits with other specs
