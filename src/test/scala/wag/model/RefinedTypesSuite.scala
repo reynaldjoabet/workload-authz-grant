@@ -112,6 +112,15 @@ class RefinedTypesSuite extends FunSuite {
     assert(compileErrors("val o: Orders.OrderId = \"order-1\"").nonEmpty)
   }
 
+  test("a rule alone does not make a separate type") {
+    type Agent = String :| Not[Blank]
+    type Claim = String :| Not[Blank]
+    val a: Agent = "agent-1"
+    val c: Claim = a // compiles: same rule, same type
+    assertEquals(c: String, "agent-1")
+    assert(compileErrors("val claim: ClaimName = agent").nonEmpty)
+  }
+
   test("both kinds print as the plain value") {
     assertEquals(s"$issuer $user", "https://as.saas.example user-1")
   }

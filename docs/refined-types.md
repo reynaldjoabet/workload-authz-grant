@@ -72,7 +72,7 @@ val s: String = user.value           // fine
 
 | | `RefinedSubtype` | `RefinedType` |
 |---|---|---|
-| Good for | Less clutter when calling libraries that take a `String`, such as Nimbus and Circe | Making every use as plain text visible as `.value` |
+| Good for | Less clutter when calling libraries that take a `String`, such as Nimbus and http4s | Making every use as plain text visible as `.value` |
 | Risk | It can be passed by mistake to anything that takes a `String` | More code to write |
 
 ### Numbers
@@ -203,9 +203,57 @@ type Assertion = String
 val a: Assertion = issuer            // compiles
 ```
 
+### A rule alone doesn't either
+
+A type needs two things: a **rule**, and to be **separate** from other types. Iron's `:|` gives only the
+rule, so two types with the same rule are the same type:
+
+```scala
+type AgentId   = String :| Not[Blank]
+type ClaimName = String :| Not[Blank]
+
+val c: ClaimName = agent             // compiles
+```
+
+`object AgentId extends RefinedSubtype[...]` is what makes the type separate as well.
+
+In Scala 2, this usually took two libraries. [refined][refined] gave the rule and [newtype][newtype] gave
+the separate type:
+
+```scala
+// Scala 2
+@newtype case class AgentId(value: String Refined NonEmpty)
+@newtype case class JwtId(value: String Refined NonEmpty)
+
+refineV[NonEmpty](input).map(AgentId(_))   // two steps to create one
+agent.value.value                          // two layers to get the String back
+```
+
+With iron, both come in one layer:
+
+```scala
+// Scala 3
+type AgentId = AgentId.T
+object AgentId extends RefinedSubtype[String, Not[Blank]]
+
+AgentId.either(input)                      // one step, and an AgentId is already a String
+```
+
+| You need | Scala 2 | Scala 3 |
+|---|---|---|
+| Only a rule | refined | iron `:\|` |
+| Only a separate type | newtype | Opaque type |
+| Both | refined + newtype | iron `RefinedType` or `RefinedSubtype` |
+
+refined is also published for Scala 3, but without the macros that check fixed values while compiling
+(version 0.11.4): `val x: String Refined NonEmpty = "a"` doesn't compile there.
+
+[refined]: https://github.com/fthomas/refined
+[newtype]: https://github.com/estatico/scala-newtype
+
 ## Why this library uses `RefinedSubtype`
 
-The values mostly go to libraries that want a `String`, such as Nimbus, Circe and http4s. With
+The values mostly go to libraries that want a `String`, such as Nimbus and http4s. With
 `RefinedType`, each of those calls would need `.value`, which soon becomes a habit and stops being a
 warning. The protection that matters, against unchecked values and mixed-up types, is the same.
 
