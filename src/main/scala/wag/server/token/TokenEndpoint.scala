@@ -13,7 +13,7 @@ import wag.server.validation.{ReplayGuard, ValidatedWag, WagValidator}
 
 /** A successful token response. There is no refresh token: the AS MUST NOT issue one for this grant (section 5).
   */
-final case class TokenResponse(accessToken: AccessToken, expiresIn: Long, scope: Set[ScopeToken]) {
+final case class TokenResponse(accessToken: AccessToken, expiresIn: Long, scope: Set[Scope]) {
   val tokenType: String = "Bearer"
 }
 
@@ -52,8 +52,8 @@ final class TokenEndpoint[F[_]: Sync](
     */
   private def requestedScope(
       wag: ValidatedWag,
-      narrowed: Option[Set[ScopeToken]]
-  ): Either[OAuthError, Option[Set[ScopeToken]]] =
+      narrowed: Option[Set[Scope]]
+  ): Either[OAuthError, Option[Set[Scope]]] =
     (wag.claims.scope, narrowed) match {
       case (asserted, None)          => Right(asserted)
       case (None, Some(n))           => Right(Some(n))

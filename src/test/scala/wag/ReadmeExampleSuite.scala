@@ -38,7 +38,7 @@ class ReadmeExampleSuite extends CatsEffectSuite {
             PolicyClaimName("roles"),
             "databases-team",
             ResourceUri.applyUnsafe("https://api.saas.example/"),
-            Set(ScopeToken("tickets:read"))
+            Set(Scope("tickets:read"))
           )
         )
       )
@@ -65,7 +65,7 @@ class ReadmeExampleSuite extends CatsEffectSuite {
       } yield result
 
     program.map {
-      case Right(token) => assertEquals(token.scope, Set(ScopeToken("tickets:read")))
+      case Right(token) => assertEquals(token.scope, Set(Scope("tickets:read")))
       case Left(error)  => fail(s"${error.error.value}: ${error.description}")
     }
   }

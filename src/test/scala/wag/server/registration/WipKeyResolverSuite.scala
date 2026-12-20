@@ -136,7 +136,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     for {
       keys <- Ref.of[IO, JWKSet](jwks(wipKey))
       res  <- WipKeyResolver
-        .http[IO](platform(keys), maxBodyBytes = ByteLimit.applyUnsafe(10))
+        .http[IO](platform(keys), maxBodyBytes = ByteLimit(10))
         .flatMap(_.keysFor(metadataRegistration))
     } yield assert(res.left.exists(_.contains("too large")))
   }

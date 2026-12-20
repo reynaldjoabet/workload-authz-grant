@@ -24,13 +24,16 @@ type ClaimValue = String | List[String]
   * How an Agent asks for a WAG is out of scope for the draft. This class only issues them; put it behind whatever the
   * Platform uses, e.g. RFC 8693 token exchange with `requested_token_type` = [[Wag.TokenTypeUri]].
   *
+  * @param lifetime
+  *   how long each WAG lasts. Keep it short: a WAG is meant to be exchanged right away, and some clients refuse more
+  *   than 60 seconds
   * @param differentiatingClaim
   *   when several WIPs share one issuer id, the claim that tells them apart (section 6.3)
   */
 final class WorkloadIdentityProvider[F[_]: Sync](
     val issuer: IssuerId,
     signingKey: ECKey,
-    lifetime: FiniteDuration = 5.minutes,
+    lifetime: FiniteDuration = 60.seconds,
     differentiatingClaim: Option[DifferentiatingClaim] = None
 ) {
 
@@ -57,7 +60,7 @@ final class WorkloadIdentityProvider[F[_]: Sync](
   def issueWag(
       agent: AgentId,
       audience: IssuerId,
-      scope: Set[ScopeToken] = Set.empty,
+      scope: Set[Scope] = Set.empty,
       nickname: Option[Nickname] = None,
       claims: Map[ClaimName, ClaimValue] = Map.empty,
       notAfter: Option[Instant] = None
@@ -82,7 +85,7 @@ final class WorkloadIdentityProvider[F[_]: Sync](
               .issueTime(Date.from(now))
               .expirationTime(Date.from(expiresAt))
               .jwtID(UUID.randomUUID().toString)
-            val withScope           = if (scope.isEmpty) base else base.claim("scope", ScopeToken.render(scope))
+            val withScope           = if (scope.isEmpty) base else base.claim("scope", Scope.render(scope))
             val withNick            = nickname.fold(withScope)(n => withScope.claim("nickname", n))
             val withDifferentiating = differentiatingClaim.fold(withNick)(t => withNick.claim(t.name, t.value))
             val all                 = claims.foldLeft(withDifferentiating) { case (b, (name, value)) =>

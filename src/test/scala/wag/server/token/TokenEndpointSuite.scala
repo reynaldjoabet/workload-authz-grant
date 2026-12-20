@@ -23,7 +23,7 @@ import wag.server.validation.*
 import wag.testkit.Fixtures.*
 class TokenEndpointSuite extends CatsEffectSuite {
 
-  private def issueWag(scope: Set[ScopeToken] = Set.empty): IO[String] =
+  private def issueWag(scope: Set[Scope] = Set.empty): IO[String] =
     wip().issueWag(
       agentId,
       asIssuer,
@@ -43,7 +43,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
       val t = tokenOf(res)
       assertEquals(t.tokenType, "Bearer")
       assertEquals(t.scope, scopes("tickets:read", "comments:write"))
-      assert(t.expiresIn > 0 && t.expiresIn <= 300, s"expires_in ${t.expiresIn}")
+      assert(t.expiresIn > 0 && t.expiresIn <= 60, s"expires_in ${t.expiresIn}")
 
       val at = SignedJWT.parse(t.accessToken.value)
       assert(at.verify(new ECDSAVerifier(asKey.toPublicJWK)))
@@ -165,10 +165,18 @@ class TokenEndpointSuite extends CatsEffectSuite {
     }
   }
 
-  test("a WAG with an over-long lifetime is refused (local hardening)") {
-    val now = Instant.now()
-    val wag = craft(claimSet = claims(now).expirationTime(Date.from(now.plusSeconds(86400))).build())
-    endpoint().flatMap(_.handle(form(wag))).map(r => expectError(r, "invalid_grant"))
+  test("by default a WAG may last 5 minutes, and no longer (local hardening)") {
+    val now                   = Instant.now()
+    def lasting(seconds: Int) =
+      craft(claimSet = claims(now).expirationTime(Date.from(now.plusSeconds(seconds.toLong))).build())
+    for {
+      ep      <- endpoint()
+      allowed <- ep.handle(form(lasting(300)))
+      tooLong <- ep.handle(form(lasting(301)))
+    } yield {
+      expectToken(allowed)
+      assert(errorOf(tooLong, "invalid_grant").description.contains("lifetime"))
+    }
   }
 
   test("a WAG can be used only once") {

@@ -20,7 +20,7 @@ final case class WagClaims(
     expiresAt: Instant,
     issuedAt: Instant,
     jwtId: JwtId,
-    scope: Option[Set[ScopeToken]],
+    scope: Option[Set[Scope]],
     nickname: Option[Nickname],
     private val raw: JWTClaimsSet
 ) {

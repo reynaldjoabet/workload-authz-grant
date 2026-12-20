@@ -87,7 +87,7 @@ val policy = new ClaimMappingPolicy[IO](
         PolicyClaimName("roles"),
         "databases-team",
         ResourceUri.applyUnsafe("https://api.saas.example/"),
-        Set(ScopeToken("tickets:read"))
+        Set(Scope("tickets:read"))
       )
     )
   )
@@ -126,6 +126,7 @@ list, so there are no cycles.
 ```text
 src/main/scala/wag/
 ├── Wag.scala                          identifiers fixed by the draft (typ, grant type, URIs)
+├── ScopeExamples.scala                example scopes, ours and real providers' (not in the draft)
 ├── model/                             types both sides share
 │   ├── RefinedTypes.scala             iron refined types: IssuerId, AgentId, JwtId, ...
 │   ├── VerificationKeys.scala         a JWK Set with no RSA key under 2048 bits
@@ -187,8 +188,9 @@ The draft leaves these to the implementation. Each one is configurable or replac
 - **Replay:** a reused `jti` is rejected by default, for as long as the WAG would be accepted (`exp`
   plus `clockSkew`). The draft lists this as an open issue.
   `ReplayGuard.disabled` turns it off.
-- **Assertion lifetime:** a WAG whose `exp − iat` is over one hour is refused
-  (`maxAssertionLifetime`).
+- **Assertion lifetime:** `WorkloadIdentityProvider` issues WAGs that last 60 seconds (`lifetime`).
+  The AS refuses a WAG whose `exp − iat` is over 5 minutes (`maxAssertionLifetime`). An access token
+  never outlives its WAG, so a 60-second WAG gives a token of at most 60 seconds.
 - **Algorithms:** asymmetric only (RS, PS and ES families). Ed25519 is not supported, because
   Nimbus needs Tink for it.
 - **RSA key size:** keys under 2048 bits are never used, as RFC 7518 requires. A registration can't

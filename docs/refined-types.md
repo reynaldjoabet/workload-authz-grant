@@ -147,6 +147,51 @@ opaque type T = A :| C               // RefinedType
 opaque type T <: A :| C = A :| C     // RefinedSubtype
 ```
 
+### What iron adds to an opaque type
+
+A plain opaque type only says "this is a different type". It doesn't check what is inside. `OrderId` is
+made up for this example:
+
+```scala
+object Orders {
+  opaque type OrderId = String
+  object OrderId { def apply(s: String): OrderId = s }
+}
+
+OrderId("")                          // accepted, although it is empty
+```
+
+A check can be written by hand. Code outside `Orders` can't turn a `String` into an `OrderId` by itself,
+so if this is the only way to get one, every `OrderId` has been checked:
+
+```scala
+object Orders {
+  opaque type OrderId = String
+  object OrderId {
+    def either(s: String): Either[String, OrderId] =
+      if (s.isBlank) Left("Should not be blank") else Right(s)
+  }
+}
+```
+
+Iron does that part. We state the rule, and it provides the rest:
+
+```scala
+object OrderId extends RefinedSubtype[String, Not[Blank]]
+```
+
+| | Plain opaque type | Iron |
+|---|---|---|
+| Different from other types | Yes | Yes |
+| Checks the value | Only if you write it | Yes, from the rule |
+| `either`, `option`, `applyUnsafe` | You write them | Included |
+| Checks fixed values while compiling | No, unless you write a macro | Yes, for rules it can work out |
+| Extra cost at run time | None | None, apart from the check itself |
+
+So **iron is an opaque type, plus a rule, plus the methods that enforce it.** A plain opaque type is
+enough when any value is valid and the only goal is to keep two things apart. Nearly every value in this
+library has a rule.
+
 ### A plain alias doesn't do this
 
 Without `opaque`, a type alias is only another name for the same type, so mixing two up compiles:
@@ -171,7 +216,7 @@ functions:
 
 > Don't take a `String` for a value that has a meaning. Give it a type.
 
-A `String` is right for text that hasn't been checked yet (`ScopeToken.parse`), for free text (error
+A `String` is right for text that hasn't been checked yet (`Scope.parse`), for free text (error
 descriptions), and for values with no fixed format (`PermissionRule.value`).
 
 ### Calling libraries

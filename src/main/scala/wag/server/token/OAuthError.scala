@@ -1,7 +1,7 @@
 package wag.server.token
 
 import wag.Wag
-import wag.model.{HttpsUrl, ScopeToken}
+import wag.model.{HttpsUrl, Scope}
 import wag.server.agent.AgentKey
 import wag.server.policy.PolicyDenial
 import wag.server.validation.WagError
@@ -84,7 +84,7 @@ object OAuthError {
       case PolicyDenial.ScopeRefused(s) =>
         OAuthError(
           OAuthErrorCode.InvalidScope,
-          s"${Admin}Agent $agent may not have scope ${ScopeToken.render(s)}",
+          s"${Admin}Agent $agent may not have scope ${Scope.render(s)}",
           errorUri
         )
     }

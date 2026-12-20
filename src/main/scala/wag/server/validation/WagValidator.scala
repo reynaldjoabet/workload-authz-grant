@@ -159,7 +159,7 @@ final class WagValidator[F[_]: Sync](
       }
       jti      <- JwtId.either(Option(c.getJWTID).getOrElse("")).leftMap(_ => invalid("jti is missing"))
       scopeStr <- stringClaim(c, "scope")
-      scope    <- scopeStr.traverse(ScopeToken.parse).leftMap(e => invalid(s"scope: $e"))
+      scope    <- scopeStr.traverse(Scope.parse).leftMap(e => invalid(s"scope: $e"))
       nickname <- stringClaim(c, "nickname").map(_.map(Nickname.truncate))
     } yield WagClaims(reg.issuer, sub, aud, exp, iat, jti, scope, nickname, c)
   }

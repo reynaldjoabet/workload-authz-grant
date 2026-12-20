@@ -26,7 +26,7 @@ final case class AuthorizationServerConfig(
     tokenEndpoint: HttpsUrl,
     acceptTokenEndpointAsAudience: Boolean = true,
     clockSkew: FiniteDuration = 30.seconds,
-    maxAssertionLifetime: FiniteDuration = 1.hour,
+    maxAssertionLifetime: FiniteDuration = 5.minutes,
     allowedAlgorithms: Set[JWSAlgorithm] = AuthorizationServerConfig.AsymmetricAlgorithms,
     accessTokenTtl: FiniteDuration = 5.minutes,
     requireResource: Boolean = false,

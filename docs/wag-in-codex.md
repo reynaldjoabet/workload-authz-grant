@@ -283,15 +283,15 @@ This comes from comparing the two codebases. It hasn't been tested end to end.
 
 - Register the **broker** as the WIP, not OpenAI: `WipRegistration` with the broker's issuer id and
   keys.
-- The three algorithms Codex accepts are all allowed by default, and 60 seconds is well under
-  `maxAssertionLifetime`.
+- The three algorithms Codex accepts are all allowed by default, and 60 seconds is under
+  `maxAssertionLifetime` (5 minutes by default).
 - Codex requests new WAGs on every call, so rejecting a reused `jti` (`ReplayGuard`) suits it.
 - A policy can read `platform_iss` like any other claim, for example to allow only agents from one
   platform. It is only as reliable as the broker that wrote it.
 
 **As the platform or broker, `WorkloadIdentityProvider` needs some care:**
 
-- Its default lifetime is 5 minutes, which Codex rejects. Set `lifetime = 60.seconds` or less.
+- Its default lifetime is 60 seconds, the longest Codex accepts. Don't set `lifetime` any higher.
 - A broker has to add `platform_iss`, which it can pass to `issueWag` in `claims`.
 - A broker's WAG must not outlive the one it received. Pass that WAG's `exp` to `issueWag` as
   `notAfter`: the new WAG expires then, or after `lifetime` if that is sooner.

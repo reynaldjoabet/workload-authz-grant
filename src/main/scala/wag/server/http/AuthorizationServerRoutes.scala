@@ -7,7 +7,7 @@ import org.http4s.circe.*
 import org.http4s.dsl.Http4sDsl
 import org.http4s.{HttpRoutes, Method, Response, Status, Uri, UrlForm}
 
-import wag.model.ScopeToken
+import wag.model.Scope
 import wag.server.token.{OAuthError, TokenEndpoint, TokenResponse}
 
 /** `POST /token` and `GET /.well-known/oauth-authorization-server`. */
@@ -48,7 +48,7 @@ object AuthorizationServerRoutes {
             "access_token" -> Json.fromString(t.accessToken.value),
             "token_type"   -> Json.fromString(t.tokenType),
             "expires_in"   -> Json.fromLong(t.expiresIn),
-            "scope"        -> Json.fromString(ScopeToken.render(t.scope))
+            "scope"        -> Json.fromString(Scope.render(t.scope))
           )
         )
       )

@@ -46,7 +46,7 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
         assertEquals(c.getStringClaim("tenant"), "acme")
         assertEquals(c.getStringListClaim("roles").asScala.toList, List("databases-team"))
         assert(c.getJWTID.nonEmpty)
-        assertEquals(c.getExpirationTime.getTime - c.getIssueTime.getTime, 300000L)
+        assertEquals(c.getExpirationTime.getTime - c.getIssueTime.getTime, 60000L)
       }
   }
 
@@ -89,7 +89,7 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
     for {
       now <- IO.realTimeInstant
       exp <- issueUntil(now.plusSeconds(3600))
-    } yield assert(exp.isBefore(now.plusSeconds(330)), s"exp $exp")
+    } yield assert(exp.isBefore(now.plusSeconds(90)), s"exp $exp")
   }
 
   test("a notAfter that has been reached is refused") {

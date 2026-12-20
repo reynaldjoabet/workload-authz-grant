@@ -20,7 +20,7 @@ final case class AccessToken(value: String) derives CanEqual {
   override def toString: String = "[redacted]"
 }
 
-final case class IssuedToken(value: AccessToken, expiresInSeconds: Long, scope: Set[ScopeToken])
+final case class IssuedToken(value: AccessToken, expiresInSeconds: Long, scope: Set[Scope])
 
 /** Mints the access token. Its format is the AS's business; the draft does not define it. */
 trait AccessTokenIssuer[F[_]] {
@@ -60,7 +60,7 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
           .issueTime(Date.from(now))
           .expirationTime(Date.from(exp))
           .jwtID(UUID.randomUUID().toString)
-          .claim("scope", ScopeToken.render(access.scope))
+          .claim("scope", Scope.render(access.scope))
         val claims = access.resource.fold(builder)(r => builder.audience(r)).build()
         val jwt    = new SignedJWT(header, claims)
         jwt.sign(signer)

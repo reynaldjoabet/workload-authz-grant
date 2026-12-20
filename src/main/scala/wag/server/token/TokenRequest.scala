@@ -18,7 +18,7 @@ import wag.server.validation.WagError
 final case class TokenRequest(
     assertion: Assertion,
     resource: Option[ResourceUri] = None,
-    scope: Option[Set[ScopeToken]] = None
+    scope: Option[Set[Scope]] = None
 ) derives CanEqual {
 
   /** The assertion is a bearer credential, so it is kept out of logs. */
@@ -44,7 +44,7 @@ object TokenRequest {
       resource  <- resourceOf(form)
       scopeArg  <- optional(form, "scope")
       scope     <- scopeArg
-        .traverse(ScopeToken.parse)
+        .traverse(Scope.parse)
         .leftMap(e => OAuthError(OAuthErrorCode.InvalidScope, s"malformed scope: $e"))
     } yield TokenRequest(assertion, resource, scope)
 

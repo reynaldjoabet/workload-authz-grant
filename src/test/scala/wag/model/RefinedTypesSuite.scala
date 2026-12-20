@@ -25,12 +25,12 @@ class RefinedTypesSuite extends FunSuite {
     assert(Assertion.either("aGVhZGVy.Y2xhaW1z.").isLeft) // unsigned
     assert(Nickname.either("x" * 65).isLeft)
     assertEquals((Nickname.truncate("x" * 100).value: String).length, 64)
-    assert(ScopeToken.either("tickets:read").isRight)
-    assert(ScopeToken.either("two words").isLeft)
-    assert(ScopeToken.either("quote\"").isLeft)
-    assert(ScopeToken.parse("a  b c").map(_.size) == Right(3))
-    assert(ScopeToken.parse("").isLeft)
-    assert(ScopeToken.parse("  ").isLeft)
+    assert(Scope.either("tickets:read").isRight)
+    assert(Scope.either("two words").isLeft)
+    assert(Scope.either("quote\"").isLeft)
+    assert(Scope.parse("a  b c").map(_.size) == Right(3))
+    assert(Scope.parse("").isLeft)
+    assert(Scope.parse("  ").isLeft)
     assert(RegistrationId.either("acme").isRight)
     assert(RegistrationId.either("acme/prod").isLeft)
     assert(RegistrationId.either(" ").isLeft)
@@ -44,7 +44,7 @@ class RefinedTypesSuite extends FunSuite {
   test("literals are checked at compile time") {
     assert(compileErrors("AgentLimit(0)").nonEmpty)
     assert(compileErrors("AgentId(\"\")").nonEmpty)
-    assert(compileErrors("ScopeToken(\"two words\")").nonEmpty)
+    assert(compileErrors("Scope(\"two words\")").nonEmpty)
   }
 
   // The examples in docs/refined-types.md. The library itself only uses RefinedSubtype.
@@ -105,6 +105,13 @@ class RefinedTypesSuite extends FunSuite {
     assert(compileErrors("builder.subject(issuer)").isEmpty)
   }
 
+  test("a plain opaque type checks only what is written by hand") {
+    assert(Orders.OrderId.either("order-1").isRight)
+    assert(Orders.OrderId.either(" ").isLeft)
+    assertEquals(Orders.Unchecked("").toString, "") // accepted, although it is empty
+    assert(compileErrors("val o: Orders.OrderId = \"order-1\"").nonEmpty)
+  }
+
   test("both kinds print as the plain value") {
     assertEquals(s"$issuer $user", "https://as.saas.example user-1")
   }
@@ -114,4 +121,16 @@ class RefinedTypesSuite extends FunSuite {
 type UserId = UserId.T
 object UserId extends RefinedType[String, Not[Blank]] {
   given CanEqual[T, T] = CanEqual.derived
+}
+
+/** Plain opaque types, to compare with iron's: one with a hand-written check, one without. */
+object Orders {
+  opaque type OrderId = String
+  object OrderId {
+    def either(s: String): Either[String, OrderId] =
+      if (s.isBlank) Left("Should not be blank") else Right(s)
+  }
+
+  opaque type Unchecked = String
+  object Unchecked { def apply(s: String): Unchecked = s }
 }

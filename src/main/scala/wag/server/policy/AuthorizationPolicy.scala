@@ -4,7 +4,7 @@ import wag.model.*
 import wag.server.validation.ValidatedWag
 
 /** What the AS decided to grant. */
-final case class GrantedAccess(scope: Set[ScopeToken], resource: Option[ResourceUri])
+final case class GrantedAccess(scope: Set[Scope], resource: Option[ResourceUri])
 
 /** The AS's local authorization policy (section 6.2). The draft leaves it to the AS. */
 trait AuthorizationPolicy[F[_]] {
@@ -15,7 +15,7 @@ trait AuthorizationPolicy[F[_]] {
   def decide(
       wag: ValidatedWag,
       resource: Option[ResourceUri],
-      requested: Option[Set[ScopeToken]]
+      requested: Option[Set[Scope]]
   ): F[Either[PolicyDenial, GrantedAccess]]
 }
 
@@ -32,5 +32,5 @@ enum PolicyDenial derives CanEqual {
   case ResourceRequired
 
   /** None of the requested scopes is allowed. */
-  case ScopeRefused(requested: Set[ScopeToken])
+  case ScopeRefused(requested: Set[Scope])
 }
