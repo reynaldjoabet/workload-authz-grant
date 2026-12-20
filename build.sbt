@@ -29,8 +29,10 @@ lazy val root = (project in file("."))
       jsoniterCore,
       jsoniterMacros % "compile-internal",
       iron,
+      log4catsCore,
       nimbusJoseJwt,
       munit           % Test,
-      munitCatsEffect % Test
+      munitCatsEffect % Test,
+      log4catsTesting % Test
     )
   )

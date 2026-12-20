@@ -7,6 +7,9 @@ import munit.CatsEffectSuite
 import org.http4s.client.Client
 import org.http4s.dsl.io.*
 import org.http4s.{HttpRoutes, Method, Uri}
+import org.typelevel.log4cats.LoggerFactory
+import org.typelevel.log4cats.testing.TestingLoggerFactory
+import org.typelevel.log4cats.testing.TestingLoggerFactory.{Error, Info, LogMessage, Warn}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
@@ -17,6 +20,9 @@ class WipKeyResolverSuite extends CatsEffectSuite {
 
   private given CanEqual[Method, Method]     = CanEqual.derived
   private given CanEqual[Uri.Path, Uri.Path] = CanEqual.derived
+
+  // Tests that check the log use a factory of their own.
+  private given LoggerFactory[IO] = TestingLoggerFactory.atomic[IO]()
 
   private val metadataRegistration = acmeRegistration.copy(keySource = KeySource.IssuerMetadata)
 
@@ -214,5 +220,64 @@ class WipKeyResolverSuite extends CatsEffectSuite {
       r <- WipKeyResolver.http[IO](countingJwks(jwks(wipKey), status, count, delay = 1.hour), fetchTimeout = 50.millis)
       result <- r.keysFor(urlRegistration)
     } yield assert(result.left.exists(_.contains("timed out")), result.toString)
+  }
+
+  /** Level, logger and context of each line, and the start of its message. */
+  private def summary(logged: Vector[LogMessage]) =
+    logged.map(m => (m.level.toString, m.loggerName, m.ctx, m.message.take(40)))
+
+  private val context = Map("registration" -> "acme", "issuer" -> wipIssuer.value)
+
+  test("a failed fetch is logged as an error with no keys left, a warning with some, and recovery as info") {
+    val logs = TestingLoggerFactory.atomic[IO]()
+    for {
+      status <- Ref.of[IO, Int](503)
+      count  <- Ref.of[IO, Int](0)
+      r      <- WipKeyResolver.http[IO](
+        countingJwks(jwks(wipKey), status, count),
+        ttl = Duration.Zero,
+        minRefreshInterval = Duration.Zero
+      )(using summon, logs)
+      _      <- r.keysFor(urlRegistration) // fails, nothing to fall back on
+      _      <- status.set(200)
+      _      <- r.keysFor(urlRegistration) // works again
+      _      <- r.keysFor(urlRegistration) // works, nothing to log
+      _      <- status.set(503)
+      _      <- r.keysFor(urlRegistration) // fails, the keys just fetched are used
+      logged <- logs.logged
+    } yield {
+      val name = WipKeyResolver.LoggerName
+      assertEquals(
+        summary(logged),
+        Vector(
+          ("Error", name, context, "Fetching the keys of WIP registration ac"),
+          ("Info", name, context, "Fetched the keys of WIP registration acm"),
+          ("Warn", name, context, "Fetching the keys of WIP registration ac")
+        )
+      )
+      logged match {
+        case Vector(e: Error, _: Info, w: Warn) =>
+          assert(e.message.contains("no earlier keys are usable") && e.message.contains("returned 503"), e.message)
+          assert(w.message.contains("still using the keys fetched at") && w.message.contains("returned 503"), w.message)
+        case other => fail(s"unexpected log: $other")
+      }
+    }
+  }
+
+  test("weak keys dropped from a fetched set are logged as a warning") {
+    val logs = TestingLoggerFactory.atomic[IO]()
+    val set  = new JWKSet(List(rsaKey("weak", 1024), wipKey.toPublicJWK).asJava)
+    for {
+      status <- Ref.of[IO, Int](200)
+      count  <- Ref.of[IO, Int](0)
+      r      <- WipKeyResolver.http[IO](countingJwks(set, status, count))(using summon, logs)
+      keys   <- r.keysFor(urlRegistration)
+      logged <- logs.logged
+    } yield {
+      assert(keys.isRight, keys.toString)
+      assertEquals(logged.map(_.level.toString), Vector("Warn"))
+      assert(logged.head.message.startsWith("Ignored 1 RSA key(s) under 2048 bits"), logged.head.message)
+      assertEquals(logged.head.ctx, context)
+    }
   }
 }

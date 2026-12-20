@@ -9,6 +9,7 @@ object Dependencies {
     val jsoniter        = "2.45.0"
     val nimbusJoseJwt   = "10.11"
     val iron            = "3.4.1"
+    val log4cats        = "2.8.0"
   }
 
   lazy val munit           = "org.scalameta" %% "munit"             % Version.munit
@@ -26,6 +27,10 @@ object Dependencies {
 
   // Refined types for the domain model.
   lazy val iron = "io.github.iltotore" %% "iron" % Version.iron
+
+  // Logging: the API only. Applications choose the backend, e.g. log4cats-slf4j with Logback.
+  lazy val log4catsCore    = "org.typelevel" %% "log4cats-core"    % Version.log4cats
+  lazy val log4catsTesting = "org.typelevel" %% "log4cats-testing" % Version.log4cats
 
   // JOSE / JWT: parsing, signing and verifying. The WAG rules live in this project.
   lazy val nimbusJoseJwt = "com.nimbusds" % "nimbus-jose-jwt" % Version.nimbusJoseJwt

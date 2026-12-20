@@ -11,6 +11,7 @@ import java.time.Instant
 import org.http4s.client.Client
 import org.http4s.headers.Accept
 import org.http4s.{MediaType, Method, Request, Uri}
+import org.typelevel.log4cats.{LoggerFactory, StructuredLogger}
 import scala.concurrent.duration.*
 
 import wag.model.*
@@ -48,6 +49,10 @@ object WipKeyResolver {
     * result. After a failed fetch, nothing is fetched for that registration for `minRefreshInterval`, so a WIP that is
     * down is not hit by every token request.
     *
+    * Logs to `wag.server.registration.WipKeyResolver`, with the registration and issuer in the context: a failed fetch
+    * (ERROR if no keys are left to use, WARN if recent ones still are), weak keys dropped from a fetched set (WARN),
+    * and the first fetch that works again (INFO). It logs once per fetch, so no more often than `minRefreshInterval`.
+    *
     * @param ttl
     *   how long fetched keys are used before fetching again
     * @param minRefreshInterval
@@ -59,7 +64,7 @@ object WipKeyResolver {
     *   when fetching fails, keys fetched less than this long ago are still used, so a WIP that is down for a while does
     *   not stop its Agents at once
     */
-  def http[F[_]: Async](
+  def http[F[_]: Async: LoggerFactory](
       client: Client[F],
       ttl: FiniteDuration = 10.minutes,
       minRefreshInterval: FiniteDuration = 30.seconds,
@@ -70,6 +75,7 @@ object WipKeyResolver {
     (Ref.of[F, Map[RegistrationId, Cached]](Map.empty), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {
       (cache, locks) =>
         new HttpWipKeyResolver[F](
+          LoggerFactory[F].getLoggerFromName(LoggerName),
           client,
           cache,
           locks,
@@ -80,6 +86,8 @@ object WipKeyResolver {
           maxStale
         )
     }
+
+  private[wag] val LoggerName = "wag.server.registration.WipKeyResolver"
 
   /** What is known about one registration's keys: the last ones fetched, and the last failure if it came after them. */
   private[wag] final case class Cached(
@@ -103,6 +111,7 @@ object WipKeyResolver {
 }
 
 private final class HttpWipKeyResolver[F[_]: Async](
+    logger: StructuredLogger[F],
     client: Client[F],
     cache: Ref[F, Map[RegistrationId, WipKeyResolver.Cached]],
     locks: Ref[F, Map[RegistrationId, Mutex[F]]],
@@ -159,15 +168,38 @@ private final class HttpWipKeyResolver[F[_]: Async](
       now: Instant,
       result: Either[String, VerificationKeys]
   ): F[Either[String, VerificationKeys]] =
-    cache.modify { all =>
-      val before = all.get(reg.id)
-      result match {
-        case Right(keys) => (all.updated(reg.id, Cached(Some(keys), now, None, now)), result)
-        case Left(e)     =>
-          val entry = before.fold(Cached(None, now, Some(e), now))(_.copy(failure = Some(e), failedAt = now))
-          (all.updated(reg.id, entry), staleOr(entry, e, now))
+    cache
+      .modify { all =>
+        val before = all.get(reg.id)
+        result match {
+          case Right(keys) =>
+            val log =
+              if (before.exists(_.failure.isDefined)) logger.info(context(reg))(recovered(reg)) else Async[F].unit
+            (all.updated(reg.id, Cached(Some(keys), now, None, now)), (result, log))
+          case Left(e) =>
+            val entry  = before.fold(Cached(None, now, Some(e), now))(_.copy(failure = Some(e), failedAt = now))
+            val answer = staleOr(entry, e, now)
+            val log    = answer match {
+              case Right(_) => logger.warn(context(reg))(failedStale(reg, e, entry.fetchedAt))
+              case Left(_)  => logger.error(context(reg))(failedNoKeys(reg, e))
+            }
+            (all.updated(reg.id, entry), (answer, log))
+        }
       }
-    }
+      .flatMap { case (answer, log) => log.as(answer) }
+
+  private def context(reg: WipRegistration): Map[String, String] =
+    Map("registration" -> reg.id, "issuer" -> reg.issuer)
+
+  private def failedNoKeys(reg: WipRegistration, e: String) =
+    s"Fetching the keys of WIP registration ${reg.id} failed, and no earlier keys are usable: its token requests fail " +
+      s"with temporarily_unavailable until a fetch works. $e"
+
+  private def failedStale(reg: WipRegistration, e: String, fetchedAt: Instant) =
+    s"Fetching the keys of WIP registration ${reg.id} failed; still using the keys fetched at $fetchedAt. $e"
+
+  private def recovered(reg: WipRegistration) =
+    s"Fetched the keys of WIP registration ${reg.id} again after a failure"
 
   /** The last keys fetched if they are less than `maxStale` old, otherwise the error. */
   private def staleOr(c: Cached, error: String, now: Instant): Either[String, VerificationKeys] =
@@ -179,7 +211,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
   private def fetch(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     reg.keySource match {
       case KeySource.Jwks(set)      => set.asRight[String].pure[F]
-      case KeySource.JwksUrl(uri)   => fetchJwks(uri)
+      case KeySource.JwksUrl(uri)   => fetchJwks(reg, uri)
       case KeySource.IssuerMetadata =>
         getString(rfc8414MetadataUrl(reg.issuer))
           .flatMap {
@@ -191,7 +223,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
             case Right(body) =>
               jwksUriFromMetadata(reg.issuer, body) match {
                 case Left(e)    => e.asLeft[VerificationKeys].pure[F]
-                case Right(uri) => fetchJwks(uri)
+                case Right(uri) => fetchJwks(reg, uri)
               }
           }
     }
@@ -208,13 +240,28 @@ private final class HttpWipKeyResolver[F[_]: Async](
       uri <- HttpsUrl.either(metadata.jwksUri).leftMap(e => s"jwks_uri ${metadata.jwksUri}: $e")
     } yield uri
 
-  private def fetchJwks(uri: HttpsUrl): F[Either[String, VerificationKeys]] =
-    getString(uri).map(_.flatMap { body =>
-      Either
-        .catchNonFatal(JWKSet.parse(body))
-        .leftMap(e => s"JWK Set at $uri does not parse: ${e.getMessage}")
-        .flatMap(set => VerificationKeys.dropWeak(set).leftMap(e => s"JWK Set at $uri: $e"))
-    })
+  private def fetchJwks(reg: WipRegistration, uri: HttpsUrl): F[Either[String, VerificationKeys]] =
+    getString(uri).flatMap {
+      case Left(e)     => e.asLeft[VerificationKeys].pure[F]
+      case Right(body) =>
+        Either.catchNonFatal(JWKSet.parse(body)) match {
+          case Left(e)    => s"JWK Set at $uri does not parse: ${e.getMessage}".asLeft[VerificationKeys].pure[F]
+          case Right(set) =>
+            VerificationKeys.dropWeak(set) match {
+              case Left(e)     => s"JWK Set at $uri: $e".asLeft[VerificationKeys].pure[F]
+              case Right(keys) =>
+                val dropped = set.getKeys.size - keys.getKeys.size
+                val warn    =
+                  if (dropped == 0) Async[F].unit
+                  else
+                    logger.warn(context(reg))(
+                      s"Ignored $dropped RSA key(s) under ${VerificationKeys.MinRsaBits} bits in the JWK Set of WIP " +
+                        s"registration ${reg.id} at $uri"
+                    )
+                warn.as(keys.asRight[String])
+            }
+        }
+    }
 
   private def getString(url: HttpsUrl): F[Either[String, String]] =
     Uri.fromString(url) match {

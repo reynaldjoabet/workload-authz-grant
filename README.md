@@ -202,6 +202,11 @@ The draft leaves these to the implementation. Each one is configurable or replac
   less than an hour ago while the WIP is down (`maxStale`), and waits 30 seconds after a failure
   before asking again (`minRefreshInterval`). Requests that find the keys out of date share one
   fetch.
+- **Logging:** `WipKeyResolver.http` logs failed key fetches (ERROR when no keys are left to use,
+  WARN when recent ones still are), weak keys it drops (WARN) and recovery (INFO), with the
+  registration and issuer in the log context. It uses the log4cats API and needs a
+  `LoggerFactory` in scope; with SLF4J, add `log4cats-slf4j` and
+  `given LoggerFactory[IO] = Slf4jFactory.create[IO]`.
 - **Token requests:** must be `application/x-www-form-urlencoded`, and a body over 64 KiB is refused
   with 413 before it is read in full (`maxBodyBytes` of `AuthorizationServerRoutes`). Serve the
   routes over TLS: the request and response carry bearer credentials.
