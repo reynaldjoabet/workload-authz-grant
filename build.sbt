@@ -10,8 +10,8 @@ ThisBuild / scalacOptions := Seq(
   "-deprecation",
   "-feature",
   "-unchecked",
-  // "-Werror",
-  // "-Wunused:all",
+  "-Werror",
+  "-Wunused:all",
   "-Wvalue-discard",
   "-Wnonunit-statement",
   "-language:strictEquality",
@@ -30,8 +30,6 @@ lazy val root = (project in file("."))
       jsoniterMacros % "compile-internal",
       iron,
       nimbusJoseJwt,
-      kindlingsPureconfigDerivation,
-      kindlingsIronIntegration,
       munit           % Test,
       munitCatsEffect % Test
     )

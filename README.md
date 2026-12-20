@@ -198,14 +198,25 @@ The draft leaves these to the implementation. Each one is configurable or replac
 - **RSA key size:** keys under 2048 bits are never used, as RFC 7518 requires. A registration can't
   hold one (`VerificationKeys`), and one in a fetched set is ignored.
 - **Keys unreachable:** returns `temporarily_unavailable` (503) rather than `invalid_grant`.
+  `WipKeyResolver.http` gives each request 5 seconds (`fetchTimeout`), keeps using keys fetched
+  less than an hour ago while the WIP is down (`maxStale`), and waits 30 seconds after a failure
+  before asking again (`minRefreshInterval`). Requests that find the keys out of date share one
+  fetch.
+- **Token requests:** must be `application/x-www-form-urlencoded`, and a body over 64 KiB is refused
+  with 413 before it is read in full (`maxBodyBytes` of `AuthorizationServerRoutes`). Serve the
+  routes over TLS: the request and response carry bearer credentials.
+- **`error_description`:** characters RFC 6749 doesn't allow there (anything outside printable
+  ASCII, and `"` and `\`) are written as `?`, since a description can quote the assertion.
 - **`scope` request parameter:** can only narrow the scopes the WAG asserts.
 - **No scope at all:** if neither the WAG nor the request has one, `ClaimMappingPolicy` grants every
   scope its rules allow. A `scope` claim that is there but empty is refused.
 - **Access token format:** a signed JWT whose `sub` is `<registration>/<agent sub>` (a registration id
   can't contain `/`, so this is never ambiguous), with the
   `wip_iss` and `agent_sub` claims. Supply your own `AccessTokenIssuer` to change this.
-- **State:** `TokenEndpoint.inMemory` keeps replay and agent records in memory. A deployment with
-  more than one node needs shared implementations of `ReplayGuard` and `AgentDirectory`.
+- **State:** `TokenEndpoint.inMemory` keeps replay and agent records in memory, so they are per
+  process and lost on restart. A deployment with more than one node needs shared implementations
+  of `ReplayGuard` (e.g. Redis `SET key value NX PX`) and `AgentDirectory`, or a WAG could be used
+  once on each node.
 
 ## Not implemented
 

@@ -14,12 +14,9 @@ import scala.jdk.CollectionConverters.*
 import wag.Wag
 import wag.model.*
 import wag.provider.*
-import wag.server.*
-import wag.server.agent.*
 import wag.server.policy.*
 import wag.server.registration.*
 import wag.server.token.*
-import wag.server.validation.*
 import wag.testkit.Fixtures.*
 class TokenEndpointSuite extends CatsEffectSuite {
 

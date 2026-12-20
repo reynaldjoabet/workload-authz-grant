@@ -10,15 +10,8 @@ import scala.jdk.CollectionConverters.*
 
 import wag.Wag
 import wag.model.*
-import wag.provider.*
-import wag.server.*
-import wag.server.agent.*
 import wag.server.http.*
 import wag.server.metadata.AuthorizationServerMetadata
-import wag.server.policy.*
-import wag.server.registration.*
-import wag.server.token.*
-import wag.server.validation.*
 import wag.testkit.Fixtures.*
 class AuthorizationServerRoutesSuite extends CatsEffectSuite {
 
@@ -42,6 +35,7 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
     } yield {
       assertEquals(resp.status.code, 200)
       assertEquals(resp.headers.get(CIString("Cache-Control")).map(_.head.value), Some("no-store"))
+      assertEquals(resp.headers.get(CIString("Pragma")).map(_.head.value), Some("no-cache"))
       assertEquals(body.keySet.asScala.toSet, Set("access_token", "token_type", "expires_in", "scope"))
       assertEquals(JSONObjectUtils.getString(body, "token_type"), "Bearer")
       assert(JSONObjectUtils.getLong(body, "expires_in") > 0L)
@@ -97,6 +91,34 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
         List(Wag.GrantProfile)
       )
       assert(!body.containsKey("jwks_uri"))
+    }
+  }
+
+  test("a body over maxBodyBytes is refused with 413, and one without a content type with 400") {
+    val big = UrlForm("grant_type" -> Wag.GrantType, "assertion" -> ("a" * 2048))
+    for {
+      ep <- endpoint()
+      routes = AuthorizationServerRoutes[IO](ep, AuthorizationServerMetadata.from(config), ByteLimit(1024)).orNotFound
+      tooBig  <- routes.run(post(big))
+      body    <- json(tooBig)
+      untyped <- routes.run(post(big).removeHeader[org.http4s.headers.`Content-Type`])
+    } yield {
+      assertEquals(tooBig.status.code, 413)
+      assertEquals(JSONObjectUtils.getString(body, "error"), "invalid_request")
+      assertEquals(untyped.status.code, 400)
+    }
+  }
+
+  test("error_description keeps to the characters RFC 6749 allows") {
+    val assertion = s"${Base64URL.encode("""{"alg":"ES256"}""")}.${Base64URL.encode("""{"iss":"a\"b\\cé"}""")}.c2ln"
+    for {
+      routes <- app
+      resp   <- routes.run(post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> assertion)))
+      body   <- json(resp)
+    } yield {
+      val description = JSONObjectUtils.getString(body, "error_description")
+      assert(description.endsWith("for a?b?c?"), description)
+      assert(description.forall(c => c >= 0x20 && c <= 0x7e && c != '"' && c != '\\'), description)
     }
   }
 }

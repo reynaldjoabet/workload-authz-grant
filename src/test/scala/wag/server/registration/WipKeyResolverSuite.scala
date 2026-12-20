@@ -1,6 +1,7 @@
 package wag.server.registration
 
 import cats.effect.{IO, Ref}
+import cats.syntax.all.*
 import com.nimbusds.jose.jwk.JWKSet
 import munit.CatsEffectSuite
 import org.http4s.client.Client
@@ -9,15 +10,8 @@ import org.http4s.{HttpRoutes, Method, Uri}
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
-import wag.Wag
 import wag.model.*
-import wag.provider.*
-import wag.server.*
-import wag.server.agent.*
-import wag.server.policy.*
 import wag.server.registration.*
-import wag.server.token.*
-import wag.server.validation.*
 import wag.testkit.Fixtures.*
 class WipKeyResolverSuite extends CatsEffectSuite {
 
@@ -135,5 +129,90 @@ class WipKeyResolverSuite extends CatsEffectSuite {
         .http[IO](platform(keys), maxBodyBytes = ByteLimit(10))
         .flatMap(_.keysFor(metadataRegistration))
     } yield assert(res.left.exists(_.contains("too large")))
+  }
+
+  private val jwksUrl         = HttpsUrl.applyUnsafe(s"${wipIssuer.value}/jwks")
+  private val urlRegistration = acmeRegistration.copy(keySource = KeySource.JwksUrl(jwksUrl))
+
+  /** A JWK Set URL that counts its requests, and answers with `status` (the keys when it is 200). */
+  private def countingJwks(
+      keys: JWKSet,
+      status: Ref[IO, Int],
+      count: Ref[IO, Int],
+      delay: FiniteDuration = Duration.Zero
+  ) =
+    Client.fromHttpApp[IO](
+      HttpRoutes
+        .of[IO] { case GET -> Root / "jwks" =>
+          count.update(_ + 1) >> IO.sleep(delay) >> status.get.flatMap {
+            case 200   => Ok(keys.toString)
+            case other =>
+              IO.pure(org.http4s.Response[IO](org.http4s.Status.fromInt(other).getOrElse(InternalServerError)))
+          }
+        }
+        .orNotFound
+    )
+
+  test("requests that find the keys out of date share one fetch") {
+    for {
+      status <- Ref.of[IO, Int](200)
+      count  <- Ref.of[IO, Int](0)
+      r      <- WipKeyResolver.http[IO](countingJwks(jwks(wipKey), status, count, delay = 50.millis))
+      all    <- List.fill(20)(r.keysFor(urlRegistration)).parSequence
+      n      <- count.get
+    } yield {
+      assert(all.forall(_.isRight), all.toString)
+      assertEquals(n, 1)
+    }
+  }
+
+  test("after a failed fetch, the WIP is not asked again before minRefreshInterval") {
+    for {
+      status <- Ref.of[IO, Int](500)
+      count  <- Ref.of[IO, Int](0)
+      r      <- WipKeyResolver.http[IO](countingJwks(jwks(wipKey), status, count), minRefreshInterval = 1.hour)
+      first  <- r.keysFor(urlRegistration)
+      again  <- r.keysFor(urlRegistration)
+      n      <- count.get
+    } yield {
+      assert(first.left.exists(_.contains("500")), first.toString)
+      assertEquals(again, first)
+      assertEquals(n, 1)
+    }
+  }
+
+  test("when fetching fails, keys fetched less than maxStale ago are still used") {
+    def run(maxStale: FiniteDuration) =
+      for {
+        status <- Ref.of[IO, Int](200)
+        count  <- Ref.of[IO, Int](0)
+        r      <- WipKeyResolver.http[IO](
+          countingJwks(jwks(wipKey), status, count),
+          ttl = Duration.Zero,
+          minRefreshInterval = Duration.Zero,
+          maxStale = maxStale
+        )
+        _      <- r.keysFor(urlRegistration)
+        _      <- status.set(503)
+        result <- r.keysFor(urlRegistration)
+        n      <- count.get
+      } yield (result, n)
+    for {
+      (kept, n) <- run(1.hour)
+      (lost, _) <- run(Duration.Zero)
+    } yield {
+      assert(kept.isRight, kept.toString)
+      assertEquals(n, 2)
+      assert(lost.left.exists(_.contains("503")), lost.toString)
+    }
+  }
+
+  test("a WIP that does not answer times out") {
+    for {
+      status <- Ref.of[IO, Int](200)
+      count  <- Ref.of[IO, Int](0)
+      r <- WipKeyResolver.http[IO](countingJwks(jwks(wipKey), status, count, delay = 1.hour), fetchTimeout = 50.millis)
+      result <- r.keysFor(urlRegistration)
+    } yield assert(result.left.exists(_.contains("timed out")), result.toString)
   }
 }

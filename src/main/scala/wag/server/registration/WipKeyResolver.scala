@@ -1,6 +1,7 @@
 package wag.server.registration
 
 import cats.Applicative
+import cats.effect.std.Mutex
 import cats.effect.{Async, Clock, Ref}
 import cats.syntax.all.*
 import com.nimbusds.jose.jwk.JWKSet
@@ -43,23 +44,50 @@ object WipKeyResolver {
 
   /** Fetches JWK Set URLs and issuer metadata over HTTPS, with a cache.
     *
+    * Only one fetch per registration runs at a time: requests that find the keys out of date wait for it and share its
+    * result. After a failed fetch, nothing is fetched for that registration for `minRefreshInterval`, so a WIP that is
+    * down is not hit by every token request.
+    *
     * @param ttl
     *   how long fetched keys are used before fetching again
     * @param minRefreshInterval
     *   [[WipKeyResolver.refresh]] does not fetch more often than this, so unknown `kid`s cannot make the AS hammer the
-    *   WIP
+    *   WIP. It is also the wait after a failed fetch.
+    * @param fetchTimeout
+    *   how long one HTTP request may take; fetching through issuer metadata makes two or three
+    * @param maxStale
+    *   when fetching fails, keys fetched less than this long ago are still used, so a WIP that is down for a while does
+    *   not stop its Agents at once
     */
   def http[F[_]: Async](
       client: Client[F],
       ttl: FiniteDuration = 10.minutes,
       minRefreshInterval: FiniteDuration = 30.seconds,
-      maxBodyBytes: ByteLimit = ByteLimit(512 * 1024)
+      maxBodyBytes: ByteLimit = ByteLimit(512 * 1024),
+      fetchTimeout: FiniteDuration = 5.seconds,
+      maxStale: FiniteDuration = 1.hour
   ): F[WipKeyResolver[F]] =
-    Ref.of[F, Map[RegistrationId, Cached]](Map.empty).map { cache =>
-      new HttpWipKeyResolver[F](client, cache, ttl, minRefreshInterval, maxBodyBytes)
+    (Ref.of[F, Map[RegistrationId, Cached]](Map.empty), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {
+      (cache, locks) =>
+        new HttpWipKeyResolver[F](
+          client,
+          cache,
+          locks,
+          ttl,
+          minRefreshInterval,
+          maxBodyBytes,
+          fetchTimeout,
+          maxStale
+        )
     }
 
-  private[wag] final case class Cached(keys: VerificationKeys, fetchedAt: Instant)
+  /** What is known about one registration's keys: the last ones fetched, and the last failure if it came after them. */
+  private[wag] final case class Cached(
+      keys: Option[VerificationKeys],
+      fetchedAt: Instant,
+      failure: Option[String],
+      failedAt: Instant
+  )
 
   /** RFC 8414 section 3: the well-known segment goes between the host and the issuer's path. */
   private[wag] def rfc8414MetadataUrl(issuer: IssuerId): HttpsUrl = {
@@ -77,9 +105,12 @@ object WipKeyResolver {
 private final class HttpWipKeyResolver[F[_]: Async](
     client: Client[F],
     cache: Ref[F, Map[RegistrationId, WipKeyResolver.Cached]],
+    locks: Ref[F, Map[RegistrationId, Mutex[F]]],
     ttl: FiniteDuration,
     minRefreshInterval: FiniteDuration,
-    maxBodyBytes: ByteLimit
+    maxBodyBytes: ByteLimit,
+    fetchTimeout: FiniteDuration,
+    maxStale: FiniteDuration
 ) extends WipKeyResolver[F] {
   import WipKeyResolver.*
 
@@ -95,19 +126,55 @@ private final class HttpWipKeyResolver[F[_]: Async](
       case _                   => cached(reg, minRefreshInterval)
     }
 
+  /** Keys at most `maxAge` old, fetching them if needed. The cache is checked again under the lock, because another
+    * request may have fetched while this one waited.
+    */
   private def cached(reg: WipRegistration, maxAge: FiniteDuration): F[Either[String, VerificationKeys]] =
-    for {
-      now    <- Clock[F].realTimeInstant
-      entry  <- cache.get.map(_.get(reg.id))
-      result <- entry match {
-        case Some(c) if c.fetchedAt.plusMillis(maxAge.toMillis).isAfter(now) => c.keys.asRight[String].pure[F]
-        case _                                                               =>
-          fetch(reg).flatTap {
-            case Right(keys) => cache.update(_.updated(reg.id, Cached(keys, now)))
-            case Left(_)     => Async[F].unit
+    answer(reg, maxAge).flatMap {
+      case Some(result) => result.pure[F]
+      case None         =>
+        lockFor(reg.id).flatMap {
+          _.lock.surround {
+            answer(reg, maxAge).flatMap {
+              case Some(result) => result.pure[F]
+              case None         => Clock[F].realTimeInstant.flatMap(now => fetch(reg).flatMap(record(reg, now, _)))
+            }
           }
+        }
+    }
+
+  /** The answer without fetching, if there is one: keys young enough, or a failure too recent to fetch again. */
+  private def answer(reg: WipRegistration, maxAge: FiniteDuration): F[Option[Either[String, VerificationKeys]]] =
+    (Clock[F].realTimeInstant, cache.get.map(_.get(reg.id))).mapN { (now, entry) =>
+      entry.flatMap { c =>
+        val young = c.keys.filter(_ => c.fetchedAt.plusMillis(maxAge.toMillis).isAfter(now))
+        young.map(_.asRight[String]).orElse {
+          c.failure.filter(_ => c.failedAt.plusMillis(minRefreshInterval.toMillis).isAfter(now)).map(staleOr(c, _, now))
+        }
       }
-    } yield result
+    }
+
+  private def record(
+      reg: WipRegistration,
+      now: Instant,
+      result: Either[String, VerificationKeys]
+  ): F[Either[String, VerificationKeys]] =
+    cache.modify { all =>
+      val before = all.get(reg.id)
+      result match {
+        case Right(keys) => (all.updated(reg.id, Cached(Some(keys), now, None, now)), result)
+        case Left(e)     =>
+          val entry = before.fold(Cached(None, now, Some(e), now))(_.copy(failure = Some(e), failedAt = now))
+          (all.updated(reg.id, entry), staleOr(entry, e, now))
+      }
+    }
+
+  /** The last keys fetched if they are less than `maxStale` old, otherwise the error. */
+  private def staleOr(c: Cached, error: String, now: Instant): Either[String, VerificationKeys] =
+    c.keys.filter(_ => c.fetchedAt.plusMillis(maxStale.toMillis).isAfter(now)).toRight(error)
+
+  private def lockFor(id: RegistrationId): F[Mutex[F]] =
+    Mutex[F].flatMap(fresh => locks.modify(all => all.get(id).fold((all.updated(id, fresh), fresh))(m => (all, m))))
 
   private def fetch(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     reg.keySource match {
@@ -154,16 +221,21 @@ private final class HttpWipKeyResolver[F[_]: Async](
       case Left(e)    => s"bad URL $url: ${e.message}".asLeft[String].pure[F]
       case Right(uri) =>
         val req = Request[F](Method.GET, uri).putHeaders(Accept(MediaType.application.json))
-        client
-          .run(req)
-          .use { resp =>
-            if (resp.status.code != 200) s"GET $url returned ${resp.status.code}".asLeft[String].pure[F]
-            else
-              resp.body.take(maxBodyBytes + 1L).compile.to(Array).map { bytes =>
-                if (bytes.length > maxBodyBytes) s"GET $url: response too large".asLeft[String]
-                else new String(bytes, "UTF-8").asRight[String]
-              }
-          }
+        Async[F]
+          .timeoutTo(
+            client
+              .run(req)
+              .use { resp =>
+                if (resp.status.code != 200) s"GET $url returned ${resp.status.code}".asLeft[String].pure[F]
+                else
+                  resp.body.take(maxBodyBytes + 1L).compile.to(Array).map { bytes =>
+                    if (bytes.length > maxBodyBytes) s"GET $url: response too large".asLeft[String]
+                    else new String(bytes, "UTF-8").asRight[String]
+                  }
+              },
+            fetchTimeout,
+            s"GET $url timed out after $fetchTimeout".asLeft[String].pure[F]
+          )
           .handleError(e => s"GET $url failed: ${e.getMessage}".asLeft[String])
     }
 }

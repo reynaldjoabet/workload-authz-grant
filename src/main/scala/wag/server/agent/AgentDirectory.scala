@@ -36,8 +36,12 @@ trait AgentDirectory[F[_]] {
 
 object AgentDirectory {
 
+  /** The Agents, and how many each registration has, so the cap is checked without counting. */
+  private final case class Known(agents: Map[AgentKey, AgentRecord], counts: Map[RegistrationId, Int])
+
+  /** In-process store, so one per AS, and it is lost on restart: the agent cap then starts again from zero. */
   def inMemory[F[_]: Sync]: F[AgentDirectory[F]] =
-    Ref.of[F, Map[AgentKey, AgentRecord]](Map.empty).map { ref =>
+    Ref.of[F, Known](Known(Map.empty, Map.empty)).map { ref =>
       new AgentDirectory[F] {
         def observe(
             reg: WipRegistration,
@@ -45,23 +49,23 @@ object AgentDirectory {
             nickname: Option[Nickname],
             now: Instant
         ): F[Either[AgentLimitReached, AgentRecord]] =
-          ref.modify { agents =>
+          ref.modify { known =>
             val key = AgentKey(reg.id, agent)
-            agents.get(key) match {
+            known.agents.get(key) match {
               case Some(r) =>
                 val updated = r.copy(lastSeen = now, nickname = nickname.orElse(r.nickname))
-                (agents.updated(key, updated), Right(updated))
+                (known.copy(agents = known.agents.updated(key, updated)), Right(updated))
               case None =>
-                val count = agents.keysIterator.count(_.registration == reg.id)
-                if (reg.maxAgents.exists(limit => count >= limit)) (agents, Left(AgentLimitReached(reg.id)))
+                val count = known.counts.getOrElse(reg.id, 0)
+                if (reg.maxAgents.exists(limit => count >= limit)) (known, Left(AgentLimitReached(reg.id)))
                 else {
                   val r = AgentRecord(key, now, now, nickname)
-                  (agents.updated(key, r), Right(r))
+                  (Known(known.agents.updated(key, r), known.counts.updated(reg.id, count + 1)), Right(r))
                 }
             }
           }
 
-        def lookup(key: AgentKey): F[Option[AgentRecord]] = ref.get.map(_.get(key))
+        def lookup(key: AgentKey): F[Option[AgentRecord]] = ref.get.map(_.agents.get(key))
       }
     }
 }

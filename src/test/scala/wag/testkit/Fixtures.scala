@@ -18,11 +18,9 @@ import wag.Wag
 import wag.model.*
 import wag.provider.*
 import wag.server.*
-import wag.server.agent.*
 import wag.server.policy.*
 import wag.server.registration.*
 import wag.server.token.*
-import wag.server.validation.*
 
 /** The draft's running example: an Acme agent platform and a SaaS ticket tracker. */
 object Fixtures {

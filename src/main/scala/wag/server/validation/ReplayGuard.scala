@@ -28,14 +28,25 @@ object ReplayGuard {
   def disabled[F[_]: Applicative]: ReplayGuard[F] =
     (_: RegistrationId, _: JwtId, _: Instant, _: Instant) => true.pure[F]
 
-  /** In-process store; entries are dropped once the assertion would be refused as expired anyway. */
+  /** In-process store, so one per AS: behind a load balancer, several instances need a shared one instead (e.g. Redis
+    * `SET key value NX PX`), or a WAG could be used once on each.
+    *
+    * Entries are dropped once the assertion would be refused as expired anyway, in one sweep at most once a second
+    * rather than on every request.
+    */
   def inMemory[F[_]: Sync]: F[ReplayGuard[F]] =
-    Ref.of[F, Map[(RegistrationId, JwtId), Instant]](Map.empty).map {
-      seen => (registration: RegistrationId, jti: JwtId, acceptedUntil: Instant, now: Instant) =>
-        seen.modify { m =>
-          val live = m.filter { case (_, until) => until.isAfter(now) }
-          val key  = (registration, jti)
-          if (live.contains(key)) (live, false) else (live.updated(key, acceptedUntil), true)
+    Ref.of[F, Seen](Seen(Map.empty, Instant.MIN)).map {
+      ref => (registration: RegistrationId, jti: JwtId, acceptedUntil: Instant, now: Instant) =>
+        ref.modify { s =>
+          val sweep = !now.isBefore(s.nextSweep)
+          val live  = if (sweep) s.until.filter { case (_, until) => until.isAfter(now) } else s.until
+          val next  = if (sweep) now.plusSeconds(1) else s.nextSweep
+          val key   = (registration, jti)
+          // An entry the sweep has not reached yet may have expired: it does not count.
+          if (live.get(key).exists(_.isAfter(now))) (Seen(live, next), false)
+          else (Seen(live.updated(key, acceptedUntil), next), true)
         }
     }
+
+  private final case class Seen(until: Map[(RegistrationId, JwtId), Instant], nextSweep: Instant)
 }
