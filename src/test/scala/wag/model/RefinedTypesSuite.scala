@@ -1,9 +1,11 @@
 package wag.model
 
+import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jwt.JWTClaimsSet
 import io.github.iltotore.iron.*
 import io.github.iltotore.iron.constraint.all.*
 import munit.FunSuite
+import scala.concurrent.duration.*
 
 import wag.model.*
 class RefinedTypesSuite extends FunSuite {
@@ -123,6 +125,27 @@ class RefinedTypesSuite extends FunSuite {
 
   test("both kinds print as the plain value") {
     assertEquals(s"$issuer $user", "https://as.saas.example user-1")
+  }
+
+  test("durations from literals are checked while compiling, others when they are created") {
+    assertEquals(PositiveDuration(30, SECONDS): FiniteDuration, 30.seconds)
+    assertEquals(NonNegativeDuration(0, SECONDS): FiniteDuration, Duration.Zero)
+    assert(compileErrors("PositiveDuration(0, SECONDS)").contains("Should be longer than zero"))
+    assert(compileErrors("NonNegativeDuration(-1, SECONDS)").contains("Should not be negative"))
+    assert(compileErrors("val n = 30L; PositiveDuration(n, SECONDS)").contains("not a constant"))
+    assert(PositiveDuration.either(1.milli).isRight)
+    assert(PositiveDuration.either(Duration.Zero).isLeft)
+    assert(PositiveDuration.either(-(1.second)).isLeft)
+    assert(NonNegativeDuration.either(Duration.Zero).isRight)
+    assert(NonNegativeDuration.either(-(1.milli)).isLeft)
+  }
+
+  test("allowed algorithms are at least one, and public-key only") {
+    assert(AllowedAlgorithms.either(Set(JWSAlgorithm.ES256)).isRight)
+    assert(AllowedAlgorithms.either(Set.empty).isLeft)
+    assert(AllowedAlgorithms.either(Set(JWSAlgorithm.ES256, JWSAlgorithm.HS256)).isLeft)
+    assertEquals(AllowedAlgorithms.all: Set[JWSAlgorithm], AllowedAlgorithms.Asymmetric)
+    assert(AllowedAlgorithms.either(AllowedAlgorithms.Asymmetric).isRight)
   }
 }
 

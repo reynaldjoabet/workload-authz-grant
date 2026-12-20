@@ -94,6 +94,31 @@ val next: ByteLimit  = limit + 1     // error: the result is a plain Int
 Arithmetic gives a plain `Int`, because iron can't know that the result is still positive. It has to be
 checked again, with `ByteLimit.either(limit + 1)`.
 
+### Values iron can't check while compiling
+
+Iron checks a value while compiling only when it is a plain literal, such as `16384` or `"acme"`.
+`30.seconds` is a method call, so `PositiveDuration(30.seconds)` does not compile. The duration types
+take the length and the unit apart instead, so the length is a literal iron can check:
+
+```scala
+PositiveDuration(30, SECONDS)                  // fine
+PositiveDuration(0, SECONDS)                   // error: Should be longer than zero
+NonNegativeDuration(-1, SECONDS)               // error: Should not be negative
+PositiveDuration(n, SECONDS)                   // error: n is not a literal
+```
+
+A duration known only at run time, such as one read from a config file, and a set of algorithms are
+checked when they are created:
+
+```scala
+NonNegativeDuration.either(skew)               // Left("Should not be negative") for a negative one
+AllowedAlgorithms.either(Set(JWSAlgorithm.HS256)) // Left: HS256 shares a secret
+```
+
+`AuthorizationServerConfig` and `WipKeyResolver.http` take these types, so a bad setting fails when
+the server starts, not on a token request. The same goes for `HttpsUrl` and `IssuerId`, whose check
+runs `java.net.URI`.
+
 ## Why two subtypes of `String` can't be swapped
 
 `IssuerId` and `Assertion` are both subtypes of `String`, yet neither can be used as the other. Sharing

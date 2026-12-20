@@ -1,7 +1,9 @@
 package wag.model
 
+import com.nimbusds.jose.JWSAlgorithm
 import io.github.iltotore.iron.*
 import io.github.iltotore.iron.constraint.all.*
+import scala.concurrent.duration.{FiniteDuration, TimeUnit}
 
 // All of these are subtypes of String or Int, so they can be used as one without `.value`. The reverse needs a check, and
 // no refined type can be used as another. See docs/refined-types.md.
@@ -128,4 +130,53 @@ object AgentLimit extends RefinedSubtype[Int, Positive] {
 type ByteLimit = ByteLimit.T
 object ByteLimit extends RefinedSubtype[Int, Positive] {
   given CanEqual[T, T] = CanEqual.derived
+}
+
+// Iron checks only literals while compiling, and `30.seconds` is a method call. So the duration types take the length
+// and the unit apart, `PositiveDuration(30, SECONDS)`, and check the length while compiling. A duration known only at
+// run time, e.g. read from a config file, goes through `either`, so a bad setting fails at start-up.
+
+/** A duration longer than zero, e.g. a timeout or a lifetime. */
+type PositiveDuration = PositiveDuration.T
+object PositiveDuration extends RefinedSubtype[FiniteDuration, PositiveDurationConstraint] {
+
+  /** `PositiveDuration(30, SECONDS)`; `PositiveDuration(0, SECONDS)` does not compile. The length must be a literal.
+    * (Not a `Long :| Positive` parameter: that would make callers import iron for the literal to convert.)
+    */
+  inline def apply(inline length: Long, unit: TimeUnit): PositiveDuration =
+    inline if (length > 0L) assume(FiniteDuration(length, unit))
+    else compiletime.error("Should be longer than zero; use PositiveDuration.either for a value known only at run time")
+}
+
+/** A duration of zero or more, e.g. a clock skew or a cache lifetime, where zero turns it off. */
+type NonNegativeDuration = NonNegativeDuration.T
+object NonNegativeDuration extends RefinedSubtype[FiniteDuration, NonNegativeDurationConstraint] {
+
+  /** `NonNegativeDuration(30, SECONDS)`; `NonNegativeDuration(-1, SECONDS)` does not compile. The length must be a
+    * literal.
+    */
+  inline def apply(inline length: Long, unit: TimeUnit): NonNegativeDuration =
+    inline if (length >= 0L) assume(FiniteDuration(length, unit))
+    else compiletime.error("Should not be negative; use NonNegativeDuration.either for a value known only at run time")
+}
+
+/** The signing algorithms an AS accepts on a WAG: at least one, all of them public-key. */
+type AllowedAlgorithms = AllowedAlgorithms.T
+object AllowedAlgorithms extends RefinedSubtype[Set[JWSAlgorithm], AsymmetricAlgorithmsConstraint] {
+
+  /** The RS, PS and ES families. */
+  val Asymmetric: Set[JWSAlgorithm] = Set(
+    JWSAlgorithm.ES256,
+    JWSAlgorithm.ES384,
+    JWSAlgorithm.ES512,
+    JWSAlgorithm.RS256,
+    JWSAlgorithm.RS384,
+    JWSAlgorithm.RS512,
+    JWSAlgorithm.PS256,
+    JWSAlgorithm.PS384,
+    JWSAlgorithm.PS512
+  )
+
+  /** Every one of [[Asymmetric]], which meets the constraint by definition (a test checks it). */
+  val all: AllowedAlgorithms = assume(Asymmetric)
 }

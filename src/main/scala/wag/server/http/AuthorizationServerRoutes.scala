@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import com.github.plokhotnyuk.jsoniter_scala.core.*
 import com.github.plokhotnyuk.jsoniter_scala.macros.*
 import org.http4s.dsl.Http4sDsl
+import org.http4s.headers.`Retry-After`
 import org.http4s.{Charset, Headers, HttpRoutes, MediaType, Method, Response, Status, Uri, UrlForm}
 
 import wag.model.{ByteLimit, Scope}
@@ -67,10 +68,15 @@ object AuthorizationServerRoutes {
   private def success[F[_]](t: TokenResponse): Response[F] =
     Response[F](Status.Ok).withEntity(TokenBody.from(t)).putHeaders(noStore)
 
-  private def error[F[_]](e: OAuthError): Response[F] =
-    Response[F](Status.fromInt(e.status).getOrElse(Status.BadRequest))
+  private def error[F[_]](e: OAuthError): Response[F] = {
+    val response = Response[F](Status.fromInt(e.status).getOrElse(Status.BadRequest))
       .withEntity(ErrorBody.from(e))
       .putHeaders(noStore)
+    // RFC 9110 section 10.2.3: whole seconds, rounded up so the client never comes back early.
+    e.retryAfter.fold(response) { d =>
+      response.putHeaders(`Retry-After`.unsafeFromLong(math.max(1L, (d.toMillis + 999) / 1000)))
+    }
+  }
 
   /** A successful token response as it is sent (RFC 6749 section 5.1). */
   private final case class TokenBody(accessToken: String, tokenType: String, expiresIn: Long, scope: String)

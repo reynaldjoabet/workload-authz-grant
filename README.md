@@ -197,11 +197,15 @@ The draft leaves these to the implementation. Each one is configurable or replac
   Nimbus needs Tink for it.
 - **RSA key size:** keys under 2048 bits are never used, as RFC 7518 requires. A registration can't
   hold one (`VerificationKeys`), and one in a fetched set is ignored.
-- **Keys unreachable:** returns `temporarily_unavailable` (503) rather than `invalid_grant`.
+- **Keys unreachable:** returns `temporarily_unavailable` (503) rather than `invalid_grant`, with
+  `Retry-After: 30` (`retryAfter` in `AuthorizationServerConfig`).
   `WipKeyResolver.http` gives each request 5 seconds (`fetchTimeout`), keeps using keys fetched
   less than an hour ago while the WIP is down (`maxStale`), and waits 30 seconds after a failure
   before asking again (`minRefreshInterval`). Requests that find the keys out of date share one
   fetch.
+- **Settings:** durations and the allowed algorithms are iron types (`PositiveDuration`,
+  `NonNegativeDuration`, `AllowedAlgorithms`), so a negative clock skew, a zero lifetime, no
+  algorithm or a shared-secret one such as HS256 fails when the config is built.
 - **Logging:** `WipKeyResolver.http` logs failed key fetches (ERROR when no keys are left to use,
   WARN when recent ones still are), weak keys it drops (WARN) and recovery (INFO), with the
   registration and issuer in the log context. It uses the log4cats API and needs a

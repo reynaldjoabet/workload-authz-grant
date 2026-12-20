@@ -66,11 +66,11 @@ object WipKeyResolver {
     */
   def http[F[_]: Async: LoggerFactory](
       client: Client[F],
-      ttl: FiniteDuration = 10.minutes,
-      minRefreshInterval: FiniteDuration = 30.seconds,
+      ttl: NonNegativeDuration = NonNegativeDuration(10, MINUTES),
+      minRefreshInterval: NonNegativeDuration = NonNegativeDuration(30, SECONDS),
       maxBodyBytes: ByteLimit = ByteLimit(512 * 1024),
-      fetchTimeout: FiniteDuration = 5.seconds,
-      maxStale: FiniteDuration = 1.hour
+      fetchTimeout: PositiveDuration = PositiveDuration(5, SECONDS),
+      maxStale: NonNegativeDuration = NonNegativeDuration(1, HOURS)
   ): F[WipKeyResolver[F]] =
     (Ref.of[F, Map[RegistrationId, Cached]](Map.empty), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {
       (cache, locks) =>

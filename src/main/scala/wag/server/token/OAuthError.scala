@@ -1,5 +1,7 @@
 package wag.server.token
 
+import scala.concurrent.duration.FiniteDuration
+
 import wag.Wag
 import wag.model.{HttpsUrl, Scope}
 import wag.server.agent.AgentKey
@@ -28,7 +30,8 @@ final case class OAuthError(
     error: OAuthErrorCode,
     description: String,
     uri: Option[HttpsUrl] = None,
-    status: Int = 400
+    status: Int = 400,
+    retryAfter: Option[FiniteDuration] = None
 )
 
 object OAuthError {
@@ -40,7 +43,10 @@ object OAuthError {
   def invalidRequest(d: String): OAuthError       = OAuthError(OAuthErrorCode.InvalidRequest, d)
   def unsupportedGrantType(d: String): OAuthError = OAuthError(OAuthErrorCode.UnsupportedGrantType, d)
 
-  def fromWag(e: WagError, errorUri: Option[HttpsUrl]): OAuthError = {
+  /** @param retryAfter
+    *   sent as `Retry-After` with `temporarily_unavailable`, the one error a client should retry as it is
+    */
+  def fromWag(e: WagError, errorUri: Option[HttpsUrl], retryAfter: Option[FiniteDuration] = None): OAuthError = {
     import WagError.*
     e match {
       case UntrustedIssuer(iss) =>
@@ -54,7 +60,8 @@ object OAuthError {
           OAuthErrorCode.TemporarilyUnavailable,
           s"keys of the Workload Identity Provider unavailable: $reason",
           None,
-          503
+          503,
+          retryAfter
         )
       case Malformed(reason) => OAuthError(OAuthErrorCode.InvalidGrant, s"${Platform}malformed assertion: $reason")
       case WrongType(found)  =>

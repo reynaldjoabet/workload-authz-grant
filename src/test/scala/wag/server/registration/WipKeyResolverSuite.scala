@@ -41,7 +41,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     )
   }
 
-  private def endpointWith(client: Client[IO], minRefresh: FiniteDuration = 30.seconds) =
+  private def endpointWith(client: Client[IO], minRefresh: NonNegativeDuration = NonNegativeDuration(30, SECONDS)) =
     WipKeyResolver
       .http[IO](client, minRefreshInterval = minRefresh)
       .flatMap(r => endpoint(registrations = WipRegistrations.unsafe(metadataRegistration), keys = r))
@@ -95,7 +95,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     val newKey = ecKey("key-2026-11")
     for {
       keys   <- Ref.of[IO, JWKSet](jwks(wipKey))
-      ep     <- endpointWith(platform(keys), minRefresh = Duration.Zero)
+      ep     <- endpointWith(platform(keys), minRefresh = NonNegativeDuration(0, SECONDS))
       before <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
       _      <- keys.set(jwks(newKey)) // the Platform rotates; the AS has the old set cached
       after  <- wip(key = newKey).issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
@@ -105,7 +105,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
   test("an unknown kid does not refetch more often than minRefreshInterval") {
     for {
       keys <- Ref.of[IO, JWKSet](jwks(wipKey))
-      ep   <- endpointWith(platform(keys), minRefresh = 1.hour)
+      ep   <- endpointWith(platform(keys), minRefresh = NonNegativeDuration(1, HOURS))
       _    <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
       _    <- keys.set(jwks(ecKey("key-2026-11")))
       res  <- wip(key = ecKey("key-2026-11"))
@@ -176,10 +176,11 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     for {
       status <- Ref.of[IO, Int](500)
       count  <- Ref.of[IO, Int](0)
-      r      <- WipKeyResolver.http[IO](countingJwks(jwks(wipKey), status, count), minRefreshInterval = 1.hour)
-      first  <- r.keysFor(urlRegistration)
-      again  <- r.keysFor(urlRegistration)
-      n      <- count.get
+      r      <- WipKeyResolver
+        .http[IO](countingJwks(jwks(wipKey), status, count), minRefreshInterval = NonNegativeDuration(1, HOURS))
+      first <- r.keysFor(urlRegistration)
+      again <- r.keysFor(urlRegistration)
+      n     <- count.get
     } yield {
       assert(first.left.exists(_.contains("500")), first.toString)
       assertEquals(again, first)
@@ -188,14 +189,14 @@ class WipKeyResolverSuite extends CatsEffectSuite {
   }
 
   test("when fetching fails, keys fetched less than maxStale ago are still used") {
-    def run(maxStale: FiniteDuration) =
+    def run(maxStale: NonNegativeDuration) =
       for {
         status <- Ref.of[IO, Int](200)
         count  <- Ref.of[IO, Int](0)
         r      <- WipKeyResolver.http[IO](
           countingJwks(jwks(wipKey), status, count),
-          ttl = Duration.Zero,
-          minRefreshInterval = Duration.Zero,
+          ttl = NonNegativeDuration(0, SECONDS),
+          minRefreshInterval = NonNegativeDuration(0, SECONDS),
           maxStale = maxStale
         )
         _      <- r.keysFor(urlRegistration)
@@ -204,8 +205,8 @@ class WipKeyResolverSuite extends CatsEffectSuite {
         n      <- count.get
       } yield (result, n)
     for {
-      (kept, n) <- run(1.hour)
-      (lost, _) <- run(Duration.Zero)
+      (kept, n) <- run(NonNegativeDuration(1, HOURS))
+      (lost, _) <- run(NonNegativeDuration(0, SECONDS))
     } yield {
       assert(kept.isRight, kept.toString)
       assertEquals(n, 2)
@@ -217,7 +218,10 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     for {
       status <- Ref.of[IO, Int](200)
       count  <- Ref.of[IO, Int](0)
-      r <- WipKeyResolver.http[IO](countingJwks(jwks(wipKey), status, count, delay = 1.hour), fetchTimeout = 50.millis)
+      r      <- WipKeyResolver.http[IO](
+        countingJwks(jwks(wipKey), status, count, delay = 1.hour),
+        fetchTimeout = PositiveDuration(50, MILLISECONDS)
+      )
       result <- r.keysFor(urlRegistration)
     } yield assert(result.left.exists(_.contains("timed out")), result.toString)
   }
@@ -235,8 +239,8 @@ class WipKeyResolverSuite extends CatsEffectSuite {
       count  <- Ref.of[IO, Int](0)
       r      <- WipKeyResolver.http[IO](
         countingJwks(jwks(wipKey), status, count),
-        ttl = Duration.Zero,
-        minRefreshInterval = Duration.Zero
+        ttl = NonNegativeDuration(0, SECONDS),
+        minRefreshInterval = NonNegativeDuration(0, SECONDS)
       )(using summon, logs)
       _      <- r.keysFor(urlRegistration) // fails, nothing to fall back on
       _      <- status.set(200)

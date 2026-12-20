@@ -1,17 +1,20 @@
 package wag.server.http
 
 import cats.effect.IO
+import scala.util.chaining.*
 import com.nimbusds.jose.util.{Base64URL, JSONObjectUtils}
 import munit.CatsEffectSuite
 import org.http4s.implicits.*
 import org.http4s.{MediaType, Method, Request, Response, UrlForm}
 import org.typelevel.ci.CIString
+import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
 import wag.Wag
 import wag.model.*
 import wag.server.http.*
 import wag.server.metadata.AuthorizationServerMetadata
+import wag.server.registration.{KeySource, WipKeyResolver, WipRegistrations}
 import wag.testkit.Fixtures.*
 class AuthorizationServerRoutesSuite extends CatsEffectSuite {
 
@@ -119,6 +122,34 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
       val description = JSONObjectUtils.getString(body, "error_description")
       assert(description.endsWith("for a?b?c?"), description)
       assert(description.forall(c => c >= 0x20 && c <= 0x7e && c != '"' && c != '\\'), description)
+    }
+  }
+
+  test("503 temporarily_unavailable says when to retry, rounded up to whole seconds; other errors do not") {
+    // A JWK Set URL that the static resolver cannot fetch: the keys are unavailable.
+    val unreachable =
+      acmeRegistration.copy(keySource = KeySource.JwksUrl(HttpsUrl.applyUnsafe(s"${wipIssuer.value}/jwks")))
+    def routes(retryAfter: PositiveDuration) =
+      endpoint(
+        cfg = config.copy(retryAfter = retryAfter),
+        registrations = WipRegistrations.unsafe(unreachable),
+        keys = WipKeyResolver.static[IO]
+      ).map(ep => AuthorizationServerRoutes[IO](ep, AuthorizationServerMetadata.from(config)).orNotFound)
+    def retryAfterOf(resp: Response[IO]) = resp.headers.get(CIString("Retry-After")).map(_.head.value)
+    for {
+      wag <- wip().issueWag(agentId, asIssuer, claims = roles)
+      request = post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> wag))
+      default <- config.retryAfter.pipe(routes).flatMap(_.run(request))
+      body    <- json(default)
+      rounded <- routes(PositiveDuration(1500, MILLISECONDS)).flatMap(_.run(request))
+      refused <- app.flatMap(_.run(post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> "junk"))))
+    } yield {
+      assertEquals(default.status.code, 503)
+      assertEquals(JSONObjectUtils.getString(body, "error"), "temporarily_unavailable")
+      assertEquals(retryAfterOf(default), Some("30"))
+      assertEquals(retryAfterOf(rounded), Some("2"))
+      assertEquals(refused.status.code, 400)
+      assertEquals(retryAfterOf(refused), None)
     }
   }
 }
