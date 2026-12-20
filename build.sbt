@@ -36,9 +36,6 @@ lazy val root = (project in file("."))
       kindlingsPureconfigDerivation,
       kindlingsCirceDerivation,
       kindlingsIronIntegration,
-      kindlingsNeotypeIntegration,
-      kindlingsNewtypeIntegration,
-      kindlingsRefinedIntegration,
       munit           % Test,
       munitCatsEffect % Test
     )

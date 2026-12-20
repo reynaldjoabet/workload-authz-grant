@@ -28,7 +28,7 @@ object Dependencies {
   // JOSE / JWT: parsing, signing and verifying. The WAG rules live in this project.
   lazy val nimbusJoseJwt = "com.nimbusds" % "nimbus-jose-jwt" % Version.nimbusJoseJwt
 
-  // Kindlings: type class derivation and newtype-library integrations.
+  // Kindlings: type class derivation, with support for iron types.
   private def kindlings(a: String) = "com.kubuszok" %% s"kindlings-$a" % Version.kindlings
 
   lazy val kindlingsJsoniterJson         = kindlings("jsoniter-json")
@@ -36,7 +36,4 @@ object Dependencies {
   lazy val kindlingsPureconfigDerivation = kindlings("pureconfig-derivation")
   lazy val kindlingsCirceDerivation      = kindlings("circe-derivation")
   lazy val kindlingsIronIntegration      = kindlings("iron-integration")
-  lazy val kindlingsNeotypeIntegration   = kindlings("neotype-integration")
-  lazy val kindlingsNewtypeIntegration   = kindlings("newtype-integration")
-  lazy val kindlingsRefinedIntegration   = kindlings("refined-integration")
 }
