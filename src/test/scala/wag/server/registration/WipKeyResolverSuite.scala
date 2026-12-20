@@ -2,9 +2,7 @@ package wag.server.registration
 
 import cats.effect.{IO, Ref}
 import com.nimbusds.jose.jwk.JWKSet
-import io.circe.Json
 import munit.CatsEffectSuite
-import org.http4s.circe.*
 import org.http4s.client.Client
 import org.http4s.dsl.io.*
 import org.http4s.{HttpRoutes, Method, Uri}
@@ -30,10 +28,8 @@ class WipKeyResolverSuite extends CatsEffectSuite {
 
   /** A fake WIP that serves RFC 8414 metadata (or only OIDC discovery) and a JWK Set. */
   private def platform(keys: Ref[IO, JWKSet], metadataIssuer: String = wipIssuer.value, oidcOnly: Boolean = false) = {
-    val metadata = Json.obj(
-      "issuer"   -> Json.fromString(metadataIssuer),
-      "jwks_uri" -> Json.fromString(s"${wipIssuer.value}/jwks")
-    )
+    val metadata =
+      s"""{"issuer":"$metadataIssuer","jwks_uri":"${wipIssuer.value}/jwks","scopes_supported":["openid"]}"""
     Client.fromHttpApp[IO](
       HttpRoutes
         .of[IO] {

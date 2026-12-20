@@ -7,7 +7,6 @@ import com.nimbusds.jose.crypto.impl.ECDSA
 import com.nimbusds.jose.jwk.{ECKey, JWKSet}
 import com.nimbusds.jose.{JOSEObjectType, JWSHeader}
 import com.nimbusds.jwt.{JWTClaimsSet, SignedJWT}
-import io.circe.Json
 import java.time.Instant
 import java.util.{Date, UUID}
 import scala.concurrent.duration.*
@@ -48,8 +47,7 @@ final class WorkloadIdentityProvider[F[_]: Sync](
   def publicJwks: VerificationKeys = VerificationKeys.applyUnsafe(new JWKSet(signingKey.toPublicJWK))
 
   /** Issuer metadata for authorization servers that use [[KeySource.IssuerMetadata]]. */
-  def metadata(jwksUri: HttpsUrl): Json =
-    Json.obj("issuer" -> Json.fromString(issuer), "jwks_uri" -> Json.fromString(jwksUri))
+  def metadata(jwksUri: HttpsUrl): IssuerMetadata = IssuerMetadata(issuer, jwksUri)
 
   /** A WAG naming `agent`, for the AS whose issuer id is `audience`.
     *

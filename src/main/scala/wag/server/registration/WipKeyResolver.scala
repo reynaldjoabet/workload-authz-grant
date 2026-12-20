@@ -4,7 +4,6 @@ import cats.Applicative
 import cats.effect.{Async, Clock, Ref}
 import cats.syntax.all.*
 import com.nimbusds.jose.jwk.JWKSet
-import io.circe.parser.parse as parseJson
 import io.github.iltotore.iron.*
 import java.net.URI
 import java.time.Instant
@@ -133,11 +132,13 @@ private final class HttpWipKeyResolver[F[_]: Async](
   /** The metadata `issuer` MUST be identical to the registered issuer id (RFC 8414 section 3.3). */
   private def jwksUriFromMetadata(issuer: IssuerId, body: String): Either[String, HttpsUrl] =
     for {
-      json <- parseJson(body).leftMap(e => s"issuer metadata is not JSON: ${e.getMessage}")
-      iss  <- json.hcursor.get[String]("issuer").leftMap(_ => "issuer metadata has no issuer")
-      _    <- Either.cond(iss == issuer, (), s"metadata issuer $iss differs from registered $issuer")
-      raw  <- json.hcursor.get[String]("jwks_uri").leftMap(_ => "issuer metadata has no jwks_uri")
-      uri  <- HttpsUrl.either(raw).leftMap(e => s"jwks_uri $raw: $e")
+      metadata <- IssuerMetadata.parse(body).leftMap(e => s"issuer metadata does not parse: $e")
+      _        <- Either.cond(
+        metadata.issuer == issuer,
+        (),
+        s"metadata issuer ${metadata.issuer} differs from registered $issuer"
+      )
+      uri <- HttpsUrl.either(metadata.jwksUri).leftMap(e => s"jwks_uri ${metadata.jwksUri}: $e")
     } yield uri
 
   private def fetchJwks(uri: HttpsUrl): F[Either[String, VerificationKeys]] =

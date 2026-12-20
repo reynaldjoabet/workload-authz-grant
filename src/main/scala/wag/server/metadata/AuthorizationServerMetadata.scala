@@ -1,6 +1,7 @@
 package wag.server.metadata
 
-import io.circe.Json
+import com.github.plokhotnyuk.jsoniter_scala.core.*
+import com.github.plokhotnyuk.jsoniter_scala.macros.*
 
 import wag.Wag
 import wag.server.AuthorizationServerConfig
@@ -8,15 +9,24 @@ import wag.server.AuthorizationServerConfig
 /** Authorization server metadata (RFC 8414) advertising WAG support (section 8). Listing the WAG profile requires
   * listing the jwt-bearer grant type too.
   */
-object AuthorizationServerMetadata {
+final case class AuthorizationServerMetadata(
+    issuer: String,
+    tokenEndpoint: String,
+    grantTypesSupported: List[String],
+    authorizationGrantProfilesSupported: List[String],
+    jwksUri: Option[String]
+) derives CanEqual
 
-  def json(config: AuthorizationServerConfig, jwksUri: Option[String] = None): Json =
-    Json.fromFields(
-      List(
-        "issuer"                                 -> Json.fromString(config.issuer),
-        "token_endpoint"                         -> Json.fromString(config.tokenEndpoint),
-        "grant_types_supported"                  -> Json.arr(Json.fromString(Wag.GrantType)),
-        "authorization_grant_profiles_supported" -> Json.arr(Json.fromString(Wag.GrantProfile))
-      ) ++ jwksUri.map(u => "jwks_uri" -> Json.fromString(u))
+object AuthorizationServerMetadata {
+  given codec: JsonValueCodec[AuthorizationServerMetadata] =
+    JsonCodecMaker.make(CodecMakerConfig.withFieldNameMapper(JsonCodecMaker.enforce_snake_case))
+
+  def from(config: AuthorizationServerConfig, jwksUri: Option[String] = None): AuthorizationServerMetadata =
+    AuthorizationServerMetadata(
+      issuer = config.issuer,
+      tokenEndpoint = config.tokenEndpoint,
+      grantTypesSupported = List(Wag.GrantType),
+      authorizationGrantProfilesSupported = List(Wag.GrantProfile),
+      jwksUri = jwksUri
     )
 }

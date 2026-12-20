@@ -115,7 +115,7 @@ val program: IO[Either[OAuthError, TokenResponse]] =
 ```
 
 To serve it over HTTP, mount
-`AuthorizationServerRoutes(endpoint, AuthorizationServerMetadata.json(config))`. This gives
+`AuthorizationServerRoutes(endpoint, AuthorizationServerMetadata.from(config))`. This gives
 `POST /token` and `GET /.well-known/oauth-authorization-server`.
 
 ## Layout
@@ -130,6 +130,7 @@ src/main/scala/wag/
 ├── model/                             types both sides share
 │   ├── RefinedTypes.scala             iron refined types: IssuerId, AgentId, JwtId, ...
 │   ├── VerificationKeys.scala         a JWK Set with no RSA key under 2048 bits
+│   ├── IssuerMetadata.scala           the metadata a WIP publishes and an AS reads
 │   ├── Constraints.scala              iron constraints for URLs and resource URIs
 │   └── DifferentiatingClaim.scala     claim + value that tell WIPs on one issuer apart
 ├── provider/                          the Platform side (section 5.1)
@@ -159,7 +160,8 @@ src/main/scala/wag/
     ├── metadata/                      section 8
     │   └── AuthorizationServerMetadata.scala
     └── http/
-        └── AuthorizationServerRoutes.scala   http4s: POST /token, AS metadata
+        ├── AuthorizationServerRoutes.scala   http4s: POST /token, AS metadata
+        └── JsoniterEntityCodec.scala  JSON bodies with jsoniter-scala
 ```
 
 The tests mirror this layout under `src/test/scala/wag/`, with shared fixtures in `testkit/`.
