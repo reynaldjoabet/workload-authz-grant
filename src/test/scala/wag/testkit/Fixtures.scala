@@ -39,7 +39,9 @@ object Fixtures {
   val wipKey: ECKey                     = ecKey("key-2026-10")
   val roles: Map[ClaimName, ClaimValue] = Map(ClaimName("roles") -> List("databases-team"))
 
-  def scopes(values: String*): Set[Scope] = values.map(Scope.applyUnsafe).toSet
+  // Inline, so each literal reaches Scope's apply and is checked while compiling.
+  inline def scopes(inline a: String): Set[Scope]                   = Set(Scope(a))
+  inline def scopes(inline a: String, inline b: String): Set[Scope] = Set(Scope(a), Scope(b))
 
   def ecKey(kid: String): ECKey = new ECKeyGenerator(Curve.P_256).keyID(kid).generate()
 

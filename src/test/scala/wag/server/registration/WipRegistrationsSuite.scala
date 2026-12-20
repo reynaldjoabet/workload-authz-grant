@@ -26,14 +26,13 @@ class WipRegistrationsSuite extends FunSuite {
   }
 
   test("a shared issuer needs one differentiating claim name and distinct values") {
-    def reg(id: String, claim: String, value: String) =
-      acmeRegistration.copy(
-        id = RegistrationId.applyUnsafe(id),
-        differentiatingClaim = Some(DifferentiatingClaim(ClaimName.applyUnsafe(claim), value))
-      )
-    assert(WipRegistrations.of(reg("a", "tenant", "a"), reg("b", "tenant", "b")).isRight)
-    assert(WipRegistrations.of(reg("a", "tenant", "a"), reg("b", "org", "b")).isLeft)
-    assert(WipRegistrations.of(reg("a", "tenant", "a"), reg("b", "tenant", "a")).isLeft)
+    def reg(id: RegistrationId, claim: ClaimName, value: String) =
+      acmeRegistration.copy(id = id, differentiatingClaim = Some(DifferentiatingClaim(claim, value)))
+    val (a, b)        = (RegistrationId("a"), RegistrationId("b"))
+    val (tenant, org) = (ClaimName("tenant"), ClaimName("org"))
+    assert(WipRegistrations.of(reg(a, tenant, "a"), reg(b, tenant, "b")).isRight)
+    assert(WipRegistrations.of(reg(a, tenant, "a"), reg(b, org, "b")).isLeft)
+    assert(WipRegistrations.of(reg(a, tenant, "a"), reg(b, tenant, "a")).isLeft)
   }
 
   test("registration ids must be unique, and a differentiating claim cannot be a profile claim") {

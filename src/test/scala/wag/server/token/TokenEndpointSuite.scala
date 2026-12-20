@@ -56,8 +56,8 @@ class TokenEndpointSuite extends CatsEffectSuite {
   test("each new agent is accepted on first assertion, with no AS-side setup") {
     for {
       ep      <- endpoint()
-      results <- List("agent/a", "agent/b", "agent/c").traverse { sub =>
-        wip().issueWag(AgentId.applyUnsafe(sub), asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+      results <- List(AgentId("agent/a"), AgentId("agent/b"), AgentId("agent/c")).traverse { sub =>
+        wip().issueWag(sub, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
       }
     } yield results.foreach(r => assertEquals(tokenOf(r).scope, scopes("tickets:read", "comments:write")))
   }
