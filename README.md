@@ -19,12 +19,13 @@ This library implements both sides: the **WIP**, which issues WAGs, and the **AS
 them and issues access tokens. On the AS side that covers registration, key discovery, validation,
 replay protection, agent tracking, policy, token issuance, metadata and HTTP routes.
 
-It comes in two versions that follow the same rules. Pick the one for your effect library:
+It comes in two versions that follow the same rules. Pick the one for your effect library, not both:
+they use the same package and class names.
 
 | Module | Artifact | For | Packages |
 |---|---|---|---|
 | `modules/cats` | `workload-authz-grant-cats` | cats-effect, http4s, log4cats | `wag.provider`, `wag.server` |
-| `modules/zio` | `workload-authz-grant-zio` | ZIO 2, zio-http | `wag.zio.provider`, `wag.zio.server` |
+| `modules/zio` | `workload-authz-grant-zio` | ZIO 2, zio-http | `wag.provider`, `wag.server` |
 | `modules/core` | `workload-authz-grant-core` | both of them; no effect library | `wag`, `wag.model`, and the shared types in `wag.server` |
 
 Every check, limit and error message is in `core`, so the two can't drift apart. `cats` and `zio` add
@@ -132,7 +133,7 @@ To serve it over HTTP, mount
 ## Example with ZIO
 
 The same program. This is
-[ReadmeExampleSpec](modules/zio/src/test/scala/wag/zio/ReadmeExampleSpec.scala). Errors are typed:
+[ReadmeExampleSpec](modules/zio/src/test/scala/wag/ReadmeExampleSpec.scala). Errors are typed:
 `issueWag` fails with a `WagIssuanceError` and `handle` with an `OAuthError`.
 
 ```scala
@@ -141,13 +142,11 @@ import com.nimbusds.jose.jwk.gen.ECKeyGenerator
 import zio.{ZIO, ZLayer}
 import wag.Wag
 import wag.model.*
+import wag.provider.WorkloadIdentityProvider
 import wag.server.AuthorizationServerConfig
-import wag.server.policy.PermissionRule
-import wag.server.registration.{KeySource, WipRegistration, WipRegistrations}
-import wag.zio.provider.WorkloadIdentityProvider
-import wag.zio.server.policy.ClaimMappingPolicy
-import wag.zio.server.registration.WipKeyResolver
-import wag.zio.server.token.{JwtAccessTokenIssuer, TokenEndpoint}
+import wag.server.policy.{ClaimMappingPolicy, PermissionRule}
+import wag.server.registration.{KeySource, WipKeyResolver, WipRegistration, WipRegistrations}
+import wag.server.token.{JwtAccessTokenIssuer, TokenEndpoint}
 
 // Platform side: the Workload Identity Provider
 val wipKey = ECKeyGenerator(Curve.P_256).keyID("key-2026-10").generate()
@@ -202,14 +201,25 @@ program.provide(authorizationServer)
 To serve it over HTTP and fetch the WIP's keys from its metadata:
 
 ```scala
+import zio.Layer
+import zio.http.*
+import zio.http.netty.NettyConfig
+
+// Client.default accepts any TLS certificate. Without `ssl` here, anyone on the network path could
+// answer the key fetch with keys of their own and sign WAGs this server accepts.
+val verifyingClient: Layer[Throwable, Client] =
+  (ZLayer.succeed(Client.Config.default.ssl(ClientSSLConfig.FromSystemTrustStore)) ++
+    ZLayer.succeed(NettyConfig.defaultWithFastShutdown) ++
+    DnsResolver.default) >>> Client.live
+
 Server
   .serve(AuthorizationServerRoutes(AuthorizationServerMetadata.from(config)))
   .provide(
     Server.default, // configure TLS here, or in a proxy in front of it
     TokenEndpoint.inMemory,
     WipKeyResolver.http,
-    ZLayer.succeed(WipKeyFetchSettings.Default),
-    Client.default,
+    ZLayer.succeed(WipKeyFetchConfig.Default),
+    verifyingClient,
     ClaimMappingPolicy.layer(rules),
     JwtAccessTokenIssuer.layer(asKey),
     ZLayer.succeed(config),
@@ -246,7 +256,7 @@ modules/core/src/main/scala/wag/
     ├── registration/                  section 6.1: trusting a WIP
     │   ├── WipRegistration.scala      a WIP registration and its KeySource
     │   ├── WipRegistrations.scala     the trusted set; at most one match per assertion
-    │   ├── WipKeyFetchSettings.scala  cache times, timeout and size limit
+    │   ├── WipKeyFetchConfig.scala    cache times, timeout and size limit
     │   ├── WipKeyDocuments.scala      RFC 8414 / OIDC metadata and JWK Sets
     │   ├── WipKeyCache.scala          when to fetch, and when to use older keys
     │   └── KeyFetchLog.scala          what is logged about it
@@ -275,7 +285,7 @@ modules/core/src/main/scala/wag/
         └── TokenEndpointBodies.scala  the JSON and headers of token responses
 ```
 
-`modules/cats/src/main/scala/wag/` and `modules/zio/src/main/scala/wag/zio/` have the same files,
+`modules/cats/src/main/scala/wag/` and `modules/zio/src/main/scala/wag/` have the same files,
 except for the last two:
 
 ```text
@@ -290,6 +300,7 @@ except for the last two:
     ├── token/AccessTokenIssuer.scala          interface, and signed JWTs
     ├── token/TokenEndpoint.scala              handles a TokenRequest, returns a TokenResponse
     ├── http/AuthorizationServerRoutes.scala   POST /token, AS metadata
+    ├── http/CommonHttpClient.scala            fetches JSON with a size limit and a timeout
     ├── http/JsoniterEntityCodec.scala         cats only: http4s bodies with jsoniter-scala
     └── http/FormBody.scala                    zio only: form decoding that keeps repeated values
 ```

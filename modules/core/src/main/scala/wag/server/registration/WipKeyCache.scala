@@ -25,7 +25,7 @@ private[wag] final case class RecordedFetch(
 )
 
 /** The keys fetched so far, for the HTTP `WipKeyResolver` of each effect library. */
-private[wag] final case class WipKeyCache(entries: Map[RegistrationId, CacheEntry], settings: WipKeyFetchSettings) {
+private[wag] final case class WipKeyCache(entries: Map[RegistrationId, CacheEntry], config: WipKeyFetchConfig) {
 
   /** The answer without fetching, if there is one: keys at most `maxAge` old, or a failure too recent to fetch again.
     */
@@ -38,7 +38,7 @@ private[wag] final case class WipKeyCache(entries: Map[RegistrationId, CacheEntr
       val young = c.keys.filter(_ => isWithin(maxAge, c.fetchedAt, now))
       young.map(Right(_)).orElse {
         c.failure
-          .filter(_ => isWithin(settings.minRefreshInterval, c.failedAt, now))
+          .filter(_ => isWithin(config.minRefreshInterval, c.failedAt, now))
           .map(staleKeysOr(c, _, now))
       }
     }
@@ -65,12 +65,12 @@ private[wag] final case class WipKeyCache(entries: Map[RegistrationId, CacheEntr
 
   /** The last keys fetched if they are less than `maxStale` old, otherwise the error. */
   private def staleKeysOr(c: CacheEntry, error: String, now: Instant): Either[String, VerificationKeys] =
-    c.keys.filter(_ => isWithin(settings.maxStale, c.fetchedAt, now)).toRight(error)
+    c.keys.filter(_ => isWithin(config.maxStale, c.fetchedAt, now)).toRight(error)
 
   private def isWithin(period: FiniteDuration, start: Instant, now: Instant): Boolean =
     start.plusMillis(period.toMillis).isAfter(now)
 }
 
 private[wag] object WipKeyCache {
-  def empty(settings: WipKeyFetchSettings): WipKeyCache = WipKeyCache(Map.empty, settings)
+  def empty(config: WipKeyFetchConfig): WipKeyCache = WipKeyCache(Map.empty, config)
 }

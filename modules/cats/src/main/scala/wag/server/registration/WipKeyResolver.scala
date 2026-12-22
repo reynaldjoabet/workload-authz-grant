@@ -6,12 +6,11 @@ import cats.effect.std.Mutex
 import cats.effect.{Async, Clock, Ref}
 import cats.syntax.all.*
 import org.http4s.client.Client
-import org.http4s.headers.Accept
-import org.http4s.{MediaType, Method, Request, Uri}
 import org.typelevel.log4cats.{LoggerFactory, StructuredLogger}
 import scala.concurrent.duration.FiniteDuration
 
 import wag.model.*
+import wag.server.http.CommonHttpClient
 
 /** Finds the verification keys of a registered WIP (section 6.1).
   *
@@ -63,16 +62,22 @@ object WipKeyResolver {
     */
   def http[F[_]: {Async, LoggerFactory}](
       client: Client[F],
-      ttl: NonNegativeDuration = WipKeyFetchSettings.Default.ttl,
-      minRefreshInterval: NonNegativeDuration = WipKeyFetchSettings.Default.minRefreshInterval,
-      maxBodyBytes: ByteLimit = WipKeyFetchSettings.Default.maxBodyBytes,
-      fetchTimeout: PositiveDuration = WipKeyFetchSettings.Default.fetchTimeout,
-      maxStale: NonNegativeDuration = WipKeyFetchSettings.Default.maxStale
+      ttl: NonNegativeDuration = WipKeyFetchConfig.Default.ttl,
+      minRefreshInterval: NonNegativeDuration = WipKeyFetchConfig.Default.minRefreshInterval,
+      maxBodyBytes: ByteLimit = WipKeyFetchConfig.Default.maxBodyBytes,
+      fetchTimeout: PositiveDuration = WipKeyFetchConfig.Default.fetchTimeout,
+      maxStale: NonNegativeDuration = WipKeyFetchConfig.Default.maxStale
   ): F[WipKeyResolver[F]] = {
-    val settings = WipKeyFetchSettings(ttl, minRefreshInterval, maxBodyBytes, fetchTimeout, maxStale)
-    (Ref.of[F, WipKeyCache](WipKeyCache.empty(settings)), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {
+    val config = WipKeyFetchConfig(ttl, minRefreshInterval, maxBodyBytes, fetchTimeout, maxStale)
+    (Ref.of[F, WipKeyCache](WipKeyCache.empty(config)), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {
       (cache, locks) =>
-        HttpWipKeyResolver[F](LoggerFactory[F].getLoggerFromName(LoggerName), client, cache, locks, settings)
+        HttpWipKeyResolver[F](
+          LoggerFactory[F].getLoggerFromName(LoggerName),
+          CommonHttpClient[F](client),
+          cache,
+          locks,
+          config
+        )
     }
   }
 
@@ -81,16 +86,16 @@ object WipKeyResolver {
 
 private final class HttpWipKeyResolver[F[_]: Async](
     logger: StructuredLogger[F],
-    client: Client[F],
+    http: CommonHttpClient[F],
     cache: Ref[F, WipKeyCache],
     locks: Ref[F, Map[RegistrationId, Mutex[F]]],
-    settings: WipKeyFetchSettings
+    config: WipKeyFetchConfig
 ) extends WipKeyResolver[F] {
 
-  def keysFor(reg: WipRegistration): F[Either[String, VerificationKeys]] = keysNoOlderThan(reg, settings.ttl)
+  def keysFor(reg: WipRegistration): F[Either[String, VerificationKeys]] = keysNoOlderThan(reg, config.ttl)
 
   def refresh(reg: WipRegistration): F[Either[String, VerificationKeys]] =
-    keysNoOlderThan(reg, settings.minRefreshInterval)
+    keysNoOlderThan(reg, config.minRefreshInterval)
 
   /** Keys at most `maxAge` old, fetching them if needed. The cache is checked again under the lock, because another
     * request may have fetched while this one waited.
@@ -136,39 +141,19 @@ private final class HttpWipKeyResolver[F[_]: Async](
 
   private def fetchThroughMetadata(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     (for {
-      body <- EitherT(getString(WipKeyDocuments.rfc8414MetadataUrl(reg.issuer)))
-        .orElse(EitherT(getString(WipKeyDocuments.oidcMetadataUrl(reg.issuer))))
+      body <- EitherT(getJson(WipKeyDocuments.rfc8414MetadataUrl(reg.issuer)))
+        .orElse(EitherT(getJson(WipKeyDocuments.oidcMetadataUrl(reg.issuer))))
       url  <- EitherT.fromEither[F](WipKeyDocuments.jwksUriFromMetadata(reg.issuer, body))
       keys <- EitherT(fetchJwks(reg, url))
     } yield keys).value
 
   private def fetchJwks(reg: WipRegistration, url: HttpsUrl): F[Either[String, VerificationKeys]] =
     (for {
-      body   <- EitherT(getString(url))
+      body   <- EitherT(getJson(url))
       parsed <- EitherT.fromEither[F](WipKeyDocuments.parseJwks(url, body))
       _      <- EitherT.liftF(write(KeyFetchLog.weakKeysIgnored(reg, url, parsed.weak)).whenA(parsed.weak > 0))
     } yield parsed.keys).value
 
-  private def getString(url: HttpsUrl): F[Either[String, String]] =
-    Uri.fromString(url) match {
-      case Left(e)    => s"bad URL $url: ${e.message}".asLeft[String].pure[F]
-      case Right(uri) =>
-        val req = Request[F](Method.GET, uri).putHeaders(Accept(MediaType.application.json))
-        Async[F]
-          .timeoutTo(
-            client
-              .run(req)
-              .use { resp =>
-                if (resp.status.code != 200) s"GET $url returned ${resp.status.code}".asLeft[String].pure[F]
-                else
-                  resp.body.take(settings.maxBodyBytes + 1L).compile.to(Array).map { bytes =>
-                    if (bytes.length > settings.maxBodyBytes) s"GET $url: response too large".asLeft[String]
-                    else String(bytes, "UTF-8").asRight[String]
-                  }
-              },
-            settings.fetchTimeout,
-            s"GET $url timed out after ${settings.fetchTimeout}".asLeft[String].pure[F]
-          )
-          .handleError(e => s"GET $url failed: ${e.getMessage}".asLeft[String])
-    }
+  private def getJson(url: HttpsUrl): F[Either[String, String]] =
+    http.getJson(url, config.maxBodyBytes, config.fetchTimeout)
 }

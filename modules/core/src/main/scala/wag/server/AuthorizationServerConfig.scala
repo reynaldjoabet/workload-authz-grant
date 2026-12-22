@@ -22,7 +22,7 @@ import wag.model.*
   *   link for errors an administrator can resolve (section 7)
   * @param retryAfter
   *   the `Retry-After` sent with `temporarily_unavailable` (503) when a WIP's keys cannot be fetched. Keep it at the
-  *   `minRefreshInterval` of [[wag.server.registration.WipKeyFetchSettings]]: no new fetch is made before then.
+  *   `minRefreshInterval` of [[wag.server.registration.WipKeyFetchConfig]]: no new fetch is made before then.
   */
 final case class AuthorizationServerConfig(
     issuer: IssuerId,
