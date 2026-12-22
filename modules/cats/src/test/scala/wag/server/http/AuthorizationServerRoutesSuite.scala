@@ -4,9 +4,12 @@ import cats.effect.IO
 import scala.util.chaining.*
 import com.nimbusds.jose.util.{Base64URL, JSONObjectUtils}
 import munit.CatsEffectSuite
+import org.http4s.client.Client
 import org.http4s.implicits.*
-import org.http4s.{MediaType, Method, Request, Response, UrlForm}
+import org.http4s.{HttpApp, MediaType, Method, Request, Response, Status, UrlForm}
 import org.typelevel.ci.CIString
+import org.typelevel.log4cats.LoggerFactory
+import org.typelevel.log4cats.testing.TestingLoggerFactory
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 
@@ -154,6 +157,34 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
       assertEquals(retryAfterOf(rounded), Some("2"))
       assertEquals(refused.status.code, 400)
       assertEquals(retryAfterOf(refused), None)
+    }
+  }
+
+  test("a failed key fetch is logged with the request id the caller gets back") {
+    val logs    = TestingLoggerFactory.atomic[IO]()
+    val down    = Client.fromHttpApp(HttpApp.pure[IO](Response[IO](Status.BadGateway)))
+    val fetched =
+      acmeRegistration.copy(keySource = KeySource.JwksUrl(HttpsUrl("https://acme.agents.platform.example/jwks")))
+    for {
+      ids  <- RequestIdMiddleware.make[IO](using summon, summon, logs)
+      keys <- {
+        given LoggerFactory[IO] = ids.loggerFactory
+        WipKeyResolver.http[IO](down)
+      }
+      ep <- endpoint(registrations = WipRegistrations.unsafe(fetched), keys = keys)
+      app = ids(AuthorizationServerRoutes[IO](ep, AuthorizationServerMetadata.from(config)).orNotFound)
+      wag      <- wip().issueWag(agentId, asIssuer, claims = roles)
+      response <- app.run(post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> wag.value)))
+      lines    <- logs.logged
+    } yield {
+      val id = response.headers.get(CIString("X-Request-Id")).map(_.head.value)
+      assertEquals(response.status.code, 503)
+      assert(id.isDefined)
+      assertEquals(
+        lines.map(l => (l.loggerName, l.ctx.get("requestId"))),
+        Vector((WipKeyResolver.LoggerName, id), (RequestIdMiddleware.LoggerName, id))
+      )
+      assertEquals(lines.head.ctx.get("registration"), Some(fetched.id: String))
     }
   }
 }

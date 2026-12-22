@@ -7,9 +7,9 @@ import java.time.Instant
 import java.util.Map as JMap
 import scala.concurrent.duration.MILLISECONDS
 import scala.jdk.CollectionConverters.*
-import zio.http.{Body, Request, Response, URL}
+import zio.http.{Body, Request, Response, TestClient, URL}
 import zio.stream.ZStream
-import zio.test.{Spec, TestAspect, ZIOSpecDefault, assertTrue}
+import zio.test.{Spec, TestAspect, ZIOSpecDefault, ZTestLogger, assertTrue}
 import zio.{Ref, Task, UIO, ULayer, ZIO, ZLayer}
 
 import wag.Wag
@@ -18,7 +18,7 @@ import wag.server.AuthorizationServerConfig
 import wag.server.agent.AgentDirectory
 import wag.server.metadata.AuthorizationServerMetadata
 import wag.server.policy.ClaimMappingPolicy
-import wag.server.registration.{KeySource, WipKeyResolver, WipRegistrations}
+import wag.server.registration.{KeySource, WipKeyFetchConfig, WipKeyResolver, WipRegistrations}
 import wag.server.token.{JwtAccessTokenIssuer, TokenEndpoint}
 import wag.server.validation.{ReplayGuard, WagValidator}
 import wag.testkit.Fixtures.*
@@ -139,11 +139,14 @@ object AuthorizationServerRoutesSpec extends ZIOSpecDefault {
     }.provide(endpoint())
   )
 
-  private def unreachable(cfg: AuthorizationServerConfig) = {
-    // A JWK Set URL that the static resolver cannot fetch: the keys are unavailable.
+  // A JWK Set URL that neither the static resolver nor a client with no answers can fetch: the keys are unavailable.
+  private def unreachable(cfg: AuthorizationServerConfig, keys: ULayer[WipKeyResolver] = WipKeyResolver.static) = {
     val url = KeySource.JwksUrl(HttpsUrl("https://acme.agents.platform.example/jwks"))
-    endpoint(cfg = cfg, registrations = WipRegistrations.unsafe(acmeRegistration.copy(keySource = url)))
+    endpoint(cfg = cfg, registrations = WipRegistrations.unsafe(acmeRegistration.copy(keySource = url)), keys = keys)
   }
+
+  private val fetching: ULayer[WipKeyResolver] =
+    ZLayer.make[WipKeyResolver](TestClient.layer, ZLayer.succeed(WipKeyFetchConfig.Default), WipKeyResolver.http)
 
   private val present =
     issue(wip().issueWag(agentId, asIssuer, claims = roles)).flatMap(w => run(presenting(w.value)))
@@ -162,6 +165,19 @@ object AuthorizationServerRoutesSpec extends ZIOSpecDefault {
     test("Retry-After is rounded up to whole seconds") {
       present.map(r => assertTrue(r.headers.get("Retry-After") == Some("2")))
     }.provide(unreachable(config.copy(retryAfter = PositiveDuration(1500, MILLISECONDS)))),
+    test("a failed key fetch is logged with the request id the caller gets back") {
+      val routes = AuthorizationServerRoutes(AuthorizationServerMetadata.from(config)) @@ RequestIdMiddleware
+      for {
+        wag      <- issue(wip().issueWag(agentId, asIssuer, claims = roles))
+        response <- ZIO.scoped[TokenEndpoint](routes.runZIO(presenting(wag.value)))
+        lines    <- ZTestLogger.logOutput.map(_.filter(_.annotations.contains("registration")).toList)
+        id = response.headers.get("X-Request-Id")
+      } yield assertTrue(
+        response.status.code == 503,
+        id.isDefined,
+        lines.map(_.annotations.get("requestId")) == List(id)
+      )
+    }.provide(unreachable(config, fetching)),
     test("a replay store that cannot be reached gives a 500 with no token and no details") {
       for {
         response <- present

@@ -282,11 +282,12 @@ modules/core/src/main/scala/wag/
     ├── metadata/                      section 8
     │   └── AuthorizationServerMetadata.scala
     └── http/
-        └── TokenEndpointBodies.scala  the JSON and headers of token responses
+        ├── TokenEndpointBodies.scala  the JSON and headers of token responses
+        └── RequestId.scala            the X-Request-Id rule: what is safe to log
 ```
 
 `modules/cats/src/main/scala/wag/` and `modules/zio/src/main/scala/wag/` have the same files,
-except for the last two:
+except for the last four:
 
 ```text
 ├── provider/WorkloadIdentityProvider.scala    issues WAGs, publishes keys and metadata
@@ -301,7 +302,10 @@ except for the last two:
     ├── token/TokenEndpoint.scala              handles a TokenRequest, returns a TokenResponse
     ├── http/AuthorizationServerRoutes.scala   POST /token, AS metadata
     ├── http/CommonHttpClient.scala            fetches JSON with a size limit and a timeout
+    ├── http/RequestIdMiddleware.scala         X-Request-Id on every response and log line
+    ├── http/RequestIdLoggerFactory.scala      cats only: log4cats loggers that add the id
     ├── http/JsoniterEntityCodec.scala         cats only: http4s bodies with jsoniter-scala
+    ├── http/LogContext.scala                  zio only: log details as annotations
     └── http/FormBody.scala                    zio only: form decoding that keeps repeated values
 ```
 
@@ -353,6 +357,24 @@ The draft leaves these to the implementation. Each one is configurable or replac
   `LoggerFactory` in scope; with SLF4J, add `log4cats-slf4j` and
   `given LoggerFactory[IO] = Slf4jFactory.create[IO]`. The ZIO module uses ZIO's own logging, with the
   registration and issuer as annotations.
+- **Request ids:** `RequestIdMiddleware` puts an `X-Request-Id` on every response, 404 and 500
+  included, and on every line logged for the request, so a caller's report can be matched to the log.
+  It keeps the caller's id if it is 1 to 128 letters, digits, `.`, `_` or `-`, and makes one
+  otherwise. It also logs each refused (INFO) or failed (WARN, ERROR for an exception) request with
+  its method, path and status, never its query, headers or body. It is not applied for you, because it
+  should wrap your whole application:
+
+  ```scala
+  // cats-effect: build it first, and give its logger factory to the services
+  for {
+    ids  <- RequestIdMiddleware.make[IO]
+    keys <- WipKeyResolver.http[IO](client)(using summon, ids.loggerFactory)
+    ...
+  } yield ids(routes.orNotFound)
+
+  // ZIO
+  routes @@ RequestIdMiddleware
+  ```
 - **Token requests:** must be `application/x-www-form-urlencoded`, and a body over 64 KiB is refused
   with 413 (`maxBodyBytes` of `AuthorizationServerRoutes`), before it is read in full if the server
   streams request bodies: http4s does, and zio-http does with `enableRequestStreaming`. Serve the
