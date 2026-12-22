@@ -46,7 +46,7 @@ object AuthorizationServerRoutes {
               error[F](OAuthError.invalidRequest("request body is too large").copy(status = 413)).pure[F]
             else {
               val charset = req.charset.getOrElse(Charset.`UTF-8`)
-              UrlForm.decodeString(charset)(new String(bytes, charset.nioCharset)) match {
+              UrlForm.decodeString(charset)(String(bytes, charset.nioCharset)) match {
                 case Left(_)     => error[F](OAuthError.invalidRequest("body is not a valid form")).pure[F]
                 case Right(form) =>
                   endpoint.handle(form.values.view.mapValues(_.toList).toMap).map {

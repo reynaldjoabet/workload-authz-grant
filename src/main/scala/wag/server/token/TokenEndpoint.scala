@@ -89,9 +89,9 @@ object TokenEndpoint {
     for {
       replay <- ReplayGuard.inMemory[F]
       agents <- AgentDirectory.inMemory[F]
-    } yield new TokenEndpoint[F](
+    } yield TokenEndpoint[F](
       config,
-      new WagValidator[F](config, registrations, keys, replay, agents),
+      WagValidator[F](config, registrations, keys, replay, agents),
       policy,
       tokens
     )

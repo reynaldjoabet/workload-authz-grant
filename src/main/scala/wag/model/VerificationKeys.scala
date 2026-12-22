@@ -22,7 +22,7 @@ object VerificationKeys extends RefinedSubtype[JWKSet, StrongKeysConstraint] {
   def dropWeak(set: JWKSet): Either[String, VerificationKeys] = {
     val (strong, weak) = set.getKeys.asScala.toList.partition(isStrong)
     if (strong.isEmpty && weak.nonEmpty) Left(s"every key is an RSA key under $MinRsaBits bits")
-    else either(new JWKSet(strong.asJava))
+    else either(JWKSet(strong.asJava))
   }
 
   private[model] def isStrong(key: JWK): Boolean = key match {
@@ -38,7 +38,7 @@ object VerificationKeys extends RefinedSubtype[JWKSet, StrongKeysConstraint] {
 final class StrongKeysConstraint
 
 object StrongKeysConstraint {
-  given Constraint[JWKSet, StrongKeysConstraint] with {
+  given Constraint[JWKSet, StrongKeysConstraint] {
     override inline def test(inline value: JWKSet): Boolean = VerificationKeys.allStrong(value)
     override inline def message: String                     = "RSA keys should have at least 2048 bits"
   }

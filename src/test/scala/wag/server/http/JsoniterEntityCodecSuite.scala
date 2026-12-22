@@ -64,7 +64,7 @@ class JsoniterEntityCodecSuite extends CatsEffectSuite {
       .withContentType(`Content-Type`(MediaType.application.json))
     // Says it is too large: the body, which fails when read, is never touched.
     val announced = Request[IO]()
-      .withBodyStream(Stream.raiseError[IO](new IllegalStateException("read")))
+      .withBodyStream(Stream.raiseError[IO](IllegalStateException("read")))
       .withContentType(`Content-Type`(MediaType.application.json))
       .putHeaders(`Content-Length`.unsafeFromLong(10_000))
     for {

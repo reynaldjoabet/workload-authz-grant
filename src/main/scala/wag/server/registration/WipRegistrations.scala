@@ -41,12 +41,12 @@ object WipRegistrations {
     else
       regs.collectFirst(Function.unlift(checkOne)) match {
         case Some(err) => Left(err)
-        case None      => checkSharedIssuers(regs).map(_ => new WipRegistrations(regs))
+        case None      => checkSharedIssuers(regs).map(_ => WipRegistrations(regs))
       }
   }
 
   def unsafe(registrations: WipRegistration*): WipRegistrations =
-    of(registrations*).fold(e => throw new IllegalArgumentException(e), identity)
+    of(registrations*).fold(e => throw IllegalArgumentException(e), identity)
 
   private def checkOne(reg: WipRegistration): Option[String] =
     // https JWK Set URLs and a positive agent cap are guaranteed by their types.

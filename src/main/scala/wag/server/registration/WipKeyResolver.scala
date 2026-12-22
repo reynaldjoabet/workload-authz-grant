@@ -64,7 +64,7 @@ object WipKeyResolver {
     *   when fetching fails, keys fetched less than this long ago are still used, so a WIP that is down for a while does
     *   not stop its Agents at once
     */
-  def http[F[_]: Async: LoggerFactory](
+  def http[F[_]: {Async, LoggerFactory}](
       client: Client[F],
       ttl: NonNegativeDuration = NonNegativeDuration(10, MINUTES),
       minRefreshInterval: NonNegativeDuration = NonNegativeDuration(30, SECONDS),
@@ -74,7 +74,7 @@ object WipKeyResolver {
   ): F[WipKeyResolver[F]] =
     (Ref.of[F, Map[RegistrationId, Cached]](Map.empty), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {
       (cache, locks) =>
-        new HttpWipKeyResolver[F](
+        HttpWipKeyResolver[F](
           LoggerFactory[F].getLoggerFromName(LoggerName),
           client,
           cache,
@@ -99,7 +99,7 @@ object WipKeyResolver {
 
   /** RFC 8414 section 3: the well-known segment goes between the host and the issuer's path. */
   private[wag] def rfc8414MetadataUrl(issuer: IssuerId): HttpsUrl = {
-    val uri  = new URI(issuer)
+    val uri  = URI(issuer)
     val path = Option(uri.getRawPath).filterNot(p => p.isEmpty || p == "/").getOrElse("")
     // An IssuerId is an https URL without query or fragment, so adding to its path keeps it an HttpsUrl.
     HttpsUrl.assume(s"https://${uri.getRawAuthority}/.well-known/oauth-authorization-server$path")
@@ -277,7 +277,7 @@ private final class HttpWipKeyResolver[F[_]: Async](
                 else
                   resp.body.take(maxBodyBytes + 1L).compile.to(Array).map { bytes =>
                     if (bytes.length > maxBodyBytes) s"GET $url: response too large".asLeft[String]
-                    else new String(bytes, "UTF-8").asRight[String]
+                    else String(bytes, "UTF-8").asRight[String]
                   }
               },
             fetchTimeout,
