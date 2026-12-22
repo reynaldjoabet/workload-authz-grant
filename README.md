@@ -209,10 +209,11 @@ import zio.http.netty.NettyConfig
 
 // Client.default accepts any TLS certificate. Without `ssl` here, anyone on the network path could
 // answer the key fetch with keys of their own and sign WAGs this server accepts.
+// The WIP's metadata says where its keys are: the resolver refuses addresses inside your network.
 val verifyingClient: Layer[Throwable, Client] =
   (ZLayer.succeed(Client.Config.default.ssl(ClientSSLConfig.FromSystemTrustStore)) ++
     ZLayer.succeed(NettyConfig.defaultWithFastShutdown) ++
-    DnsResolver.default) >>> Client.live
+    OutgoingAddressResolver.layer(OutgoingAddresses.PublicOnly)) >>> Client.live
 
 Server
   .serve(AuthorizationServerRoutes(AuthorizationServerMetadata.from(config)))
@@ -376,6 +377,13 @@ The draft leaves these to the implementation. Each one is configurable or replac
   less than an hour ago while the WIP is down (`maxStale`), and waits 30 seconds after a failure
   before asking again (`minRefreshInterval`). Requests that find the keys out of date share one
   fetch.
+- **Where keys are fetched from:** the WIP's metadata names its `jwks_uri`, so a hostile WIP could
+  point the fetch at your own network or the cloud's metadata service. Give `WipKeyResolver.http` a
+  client that refuses such addresses: on ZIO one built with
+  `OutgoingAddressResolver.layer(OutgoingAddresses.PublicOnly)` (see `verifyingClient` above), on
+  cats `OutgoingAddressMiddleware(OutgoingAddresses.PublicOnly)(client)`. It looks at what the host
+  name resolves to, not at the name. `PrivateNetworksAllowed` lets a WIP be on a private network;
+  loopback, link-local and metadata addresses stay refused.
 - **Settings:** durations and the allowed algorithms are iron types (`PositiveDuration`,
   `AllowedAlgorithms`), so a negative duration, no algorithm or a shared-secret one such as HS256
   fails when the config is built. A duration of zero is accepted.
@@ -396,7 +404,8 @@ The draft leaves these to the implementation. Each one is configurable or replac
   // cats-effect: build it first, and give its logger factory to the services
   for {
     ids  <- RequestIdMiddleware.make[IO]
-    keys <- WipKeyResolver.http[IO](client)(using summon, ids.loggerFactory)
+    checked = OutgoingAddressMiddleware[IO](OutgoingAddresses.PublicOnly)(client)
+    keys <- WipKeyResolver.http[IO](checked)(using summon, ids.loggerFactory)
     ...
   } yield ids(routes.orNotFound)
 
