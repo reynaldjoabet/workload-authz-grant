@@ -8,7 +8,7 @@ import wag.server.validation.ValidatedWag
 
 /** One permission: Agents of a registration whose `claim` holds `value` may get `scopes` for `resource`. Claim names
   * are read per registration: the same claim from another WIP is not assumed to mean the same thing (section 6.2).
-  * [[PolicyClaimName]] cannot be `nickname`.
+  * [[wag.model.PolicyClaimName]] cannot be `nickname`.
   */
 final case class PermissionRule(claim: PolicyClaimName, value: String, resource: ResourceUri, scopes: Set[Scope])
 

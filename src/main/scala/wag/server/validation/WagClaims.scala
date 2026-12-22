@@ -25,7 +25,7 @@ final case class WagClaims(
     private val raw: JWTClaimsSet
 ) {
 
-  /** A claim for authorization policy. [[PolicyClaimName]] cannot name `nickname`, which MUST NOT be used in
+  /** A claim for authorization policy. [[wag.model.PolicyClaimName]] cannot name `nickname`, which MUST NOT be used in
     * authorization decisions (section 10).
     */
   def policyClaim(name: PolicyClaimName): Option[AnyRef] = Option(raw.getClaim(name))

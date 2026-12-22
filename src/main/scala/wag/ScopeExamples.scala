@@ -4,7 +4,7 @@ import io.github.iltotore.iron.*
 
 import wag.model.Scope
 
-/** Example scopes. The draft defines none, and [[Scope]] accepts any valid OAuth scope.
+/** Example scopes. The draft defines none, and [[wag.model.Scope]] accepts any valid OAuth scope.
   *
   * `SupportDesk`, `Delivery` and `Fintech` are made up for this library, in the `resource:action` style. The others are
   * names that real providers publish, in each provider's own style, except `Stripe`, which is rewritten with dots.
