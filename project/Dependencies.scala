@@ -10,6 +10,8 @@ object Dependencies {
     val nimbusJoseJwt   = "10.11"
     val iron            = "3.4.1"
     val log4cats        = "2.8.0"
+    val zio             = "2.1.28"
+    val zioHttp         = "3.12.1"
   }
 
   lazy val munit           = "org.scalameta" %% "munit"             % Version.munit
@@ -18,6 +20,12 @@ object Dependencies {
   lazy val catsEffect   = "org.typelevel" %% "cats-effect"   % Version.catsEffect
   lazy val http4sDsl    = "org.http4s"    %% "http4s-dsl"    % Version.http4s
   lazy val http4sClient = "org.http4s"    %% "http4s-client" % Version.http4s
+
+  lazy val zioCore        = "dev.zio" %% "zio"              % Version.zio
+  lazy val zioTest        = "dev.zio" %% "zio-test"         % Version.zio
+  lazy val zioTestSbt     = "dev.zio" %% "zio-test-sbt"     % Version.zio
+  lazy val zioHttp        = "dev.zio" %% "zio-http"         % Version.zioHttp
+  lazy val zioHttpTestkit = "dev.zio" %% "zio-http-testkit" % Version.zioHttp
 
   // JSON. The macros write the codecs while compiling, so they are not needed at run time.
   private def jsoniter(a: String) = "com.github.plokhotnyuk.jsoniter-scala" %% s"jsoniter-scala-$a" % Version.jsoniter
@@ -28,7 +36,7 @@ object Dependencies {
   // Refined types for the domain model.
   lazy val iron = "io.github.iltotore" %% "iron" % Version.iron
 
-  // Logging: the API only. Applications choose the backend, e.g. log4cats-slf4j with Logback.
+  // Logging in the cats module: the API only. ZIO has its own. Applications choose the backend, e.g. log4cats-slf4j with Logback.
   lazy val log4catsCore    = "org.typelevel" %% "log4cats-core"    % Version.log4cats
   lazy val log4catsTesting = "org.typelevel" %% "log4cats-testing" % Version.log4cats
 

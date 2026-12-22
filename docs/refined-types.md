@@ -5,9 +5,9 @@ built with [iron][iron], so the compiler can tell them apart. Iron offers two wa
 **This library uses `RefinedSubtype` for all of its refined types.** This page explains the difference
 and why. Credentials are the exception: they are [classes that hide their value](#neither-one-hides-a-secret).
 
-They are defined in [RefinedTypes.scala](../src/main/scala/wag/model/RefinedTypes.scala). The examples
+They are defined in [RefinedTypes.scala](../modules/core/src/main/scala/wag/model/RefinedTypes.scala). The examples
 marked "error" are checked in
-[RefinedTypesSuite.scala](../src/test/scala/wag/model/RefinedTypesSuite.scala).
+[RefinedTypesSuite.scala](../modules/core/src/test/scala/wag/model/RefinedTypesSuite.scala).
 
 ## In short
 
@@ -101,7 +101,7 @@ Iron checks a value while compiling only when it is a plain literal, such as `16
 the rule is one it can work out.
 
 **URLs.** The rule of `HttpsUrl`, `IssuerId` and `ResourceUri` runs `java.net.URI`, which iron can't do
-while compiling. The macros in [UriChecks.scala](../src/main/scala/wag/model/UriChecks.scala) do it
+while compiling. The macros in [UriChecks.scala](../modules/core/src/main/scala/wag/model/UriChecks.scala) do it
 instead, so a URL literal is checked like any other:
 
 ```scala

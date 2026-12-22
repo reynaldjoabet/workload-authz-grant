@@ -19,20 +19,52 @@ ThisBuild / scalacOptions := Seq(
   "-Xmax-inlines:64"
 )
 
+// The rules of the draft live in core, once. cats and zio run them with an effect library and an HTTP library, and
+// neither depends on the other, so an application gets only the one it uses.
 lazy val root = (project in file("."))
+  .aggregate(core, cats, zio)
   .settings(
-    name := "workload-authz-grant",
+    name           := "workload-authz-grant",
+    publish / skip := true
+  )
+
+lazy val core = (project in file("modules/core"))
+  .settings(
+    name := "workload-authz-grant-core",
+    libraryDependencies ++= Seq(
+      jsoniterCore,
+      jsoniterMacros % "compile-internal",
+      iron,
+      nimbusJoseJwt,
+      munit % Test
+    )
+  )
+
+// cats-effect, http4s and log4cats.
+lazy val cats = (project in file("modules/cats"))
+  .dependsOn(core % "compile->compile;test->test")
+  .settings(
+    name := "workload-authz-grant-cats",
     libraryDependencies ++= Seq(
       catsEffect,
       http4sDsl,
       http4sClient,
-      jsoniterCore,
-      jsoniterMacros % "compile-internal",
-      iron,
       log4catsCore,
-      nimbusJoseJwt,
-      munit           % Test,
       munitCatsEffect % Test,
       log4catsTesting % Test
+    )
+  )
+
+// ZIO and zio-http.
+lazy val zio = (project in file("modules/zio"))
+  .dependsOn(core % "compile->compile;test->test")
+  .settings(
+    name := "workload-authz-grant-zio",
+    libraryDependencies ++= Seq(
+      zioCore,
+      zioHttp,
+      zioTest        % Test,
+      zioTestSbt     % Test,
+      zioHttpTestkit % Test
     )
   )
