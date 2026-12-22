@@ -2,6 +2,7 @@ package wag.model
 
 import com.nimbusds.jose.JWSAlgorithm
 import io.github.iltotore.iron.*
+import io.github.iltotore.iron.constraint.numeric.Positive0
 import scala.concurrent.duration.{Duration, FiniteDuration}
 
 /** An https URL with a host and no fragment. */
@@ -34,24 +35,10 @@ object ResourceUriConstraint {
   }
 }
 
-/** A duration longer than zero. */
-final class PositiveDurationConstraint
-
-object PositiveDurationConstraint {
-  given Constraint[FiniteDuration, PositiveDurationConstraint] {
-    override inline def test(inline value: FiniteDuration): Boolean = value > Duration.Zero
-    override inline def message: String                             = "Should be longer than zero"
-  }
-}
-
-/** A duration of zero or more. */
-final class NonNegativeDurationConstraint
-
-object NonNegativeDurationConstraint {
-  given Constraint[FiniteDuration, NonNegativeDurationConstraint] {
-    override inline def test(inline value: FiniteDuration): Boolean = value >= Duration.Zero
-    override inline def message: String                             = "Should not be negative"
-  }
+/** Iron's `Positive0` (zero or more) for durations: iron defines it for numbers only. */
+private[wag] given positive0Duration: Constraint[FiniteDuration, Positive0] {
+  override inline def test(inline value: FiniteDuration): Boolean = value >= Duration.Zero
+  override inline def message: String                             = "Should not be negative"
 }
 
 /** At least one algorithm, and only public-key ones: an AS never shares a secret with a WIP. */

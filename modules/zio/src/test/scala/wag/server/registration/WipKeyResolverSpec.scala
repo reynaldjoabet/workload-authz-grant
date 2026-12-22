@@ -21,8 +21,8 @@ object WipKeyResolverSpec extends ZIOSpecDefault {
     acmeRegistration.copy(keySource = KeySource.JwksUrl(HttpsUrl("https://acme.agents.platform.example/jwks")))
 
   private val noCache = WipKeyFetchConfig(
-    ttl = NonNegativeDuration(0, SECONDS),
-    minRefreshInterval = NonNegativeDuration(0, SECONDS)
+    ttl = PositiveDuration(0, SECONDS),
+    minRefreshInterval = PositiveDuration(0, SECONDS)
   )
 
   /** Metadata documents of a fake WIP. */
@@ -188,7 +188,7 @@ object WipKeyResolverSpec extends ZIOSpecDefault {
         lost   <- keysOf(byUrl)
         n      <- server.requests
       } yield assertTrue(kept.isRight, reasonOf(lost).contains("503"), n == 3)
-    }.provide(env(WipKeyFetchConfig(maxStale = NonNegativeDuration(1, HOURS))))
+    }.provide(env(WipKeyFetchConfig(maxStale = PositiveDuration(1, HOURS))))
   )
 
   private val acmeContext = Map("registration" -> "acme", "issuer" -> wipIssuer.value)

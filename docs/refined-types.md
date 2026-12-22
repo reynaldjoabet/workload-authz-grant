@@ -110,13 +110,12 @@ HttpsUrl("http://as.saas.example/token")       // error: Should be an https URL 
 HttpsUrl.either(urlFromConfig)                 // the same rule, at run time
 ```
 
-**Durations.** `30.seconds` is a method call, so `PositiveDuration(30.seconds)` does not compile. The duration types
-take the length and the unit apart instead, so the length is a literal iron can check:
+**Durations.** `30.seconds` is a method call, so `PositiveDuration(30.seconds)` does not compile. `PositiveDuration`
+takes the length and the unit apart instead, so the length is a literal iron can check:
 
 ```scala
 PositiveDuration(30, SECONDS)                  // fine
-PositiveDuration(0, SECONDS)                   // error: Should be longer than zero
-NonNegativeDuration(-1, SECONDS)               // error: Should not be negative
+PositiveDuration(-1, SECONDS)                  // error: Should not be negative
 PositiveDuration(n, SECONDS)                   // error: n is not a literal
 ```
 
@@ -124,7 +123,7 @@ A duration known only at run time, such as one read from a config file, and a se
 checked when they are created:
 
 ```scala
-NonNegativeDuration.either(skew)               // Left("Should not be negative") for a negative one
+PositiveDuration.either(skew)                  // Left("Should not be negative") for a negative one
 AllowedAlgorithms.either(Set(JWSAlgorithm.HS256)) // Left: HS256 shares a secret
 ```
 

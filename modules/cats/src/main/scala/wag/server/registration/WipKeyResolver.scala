@@ -62,11 +62,11 @@ object WipKeyResolver {
     */
   def http[F[_]: {Async, LoggerFactory}](
       client: Client[F],
-      ttl: NonNegativeDuration = WipKeyFetchConfig.Default.ttl,
-      minRefreshInterval: NonNegativeDuration = WipKeyFetchConfig.Default.minRefreshInterval,
+      ttl: PositiveDuration = WipKeyFetchConfig.Default.ttl,
+      minRefreshInterval: PositiveDuration = WipKeyFetchConfig.Default.minRefreshInterval,
       maxBodyBytes: ByteLimit = WipKeyFetchConfig.Default.maxBodyBytes,
       fetchTimeout: PositiveDuration = WipKeyFetchConfig.Default.fetchTimeout,
-      maxStale: NonNegativeDuration = WipKeyFetchConfig.Default.maxStale
+      maxStale: PositiveDuration = WipKeyFetchConfig.Default.maxStale
   ): F[WipKeyResolver[F]] = {
     val config = WipKeyFetchConfig(ttl, minRefreshInterval, maxBodyBytes, fetchTimeout, maxStale)
     (Ref.of[F, WipKeyCache](WipKeyCache.empty(config)), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {

@@ -345,8 +345,8 @@ The draft leaves these to the implementation. Each one is configurable or replac
   before asking again (`minRefreshInterval`). Requests that find the keys out of date share one
   fetch.
 - **Settings:** durations and the allowed algorithms are iron types (`PositiveDuration`,
-  `NonNegativeDuration`, `AllowedAlgorithms`), so a negative clock skew, a zero lifetime, no
-  algorithm or a shared-secret one such as HS256 fails when the config is built.
+  `AllowedAlgorithms`), so a negative duration, no algorithm or a shared-secret one such as HS256
+  fails when the config is built. A duration of zero is accepted.
 - **Logging:** `WipKeyResolver.http` logs failed key fetches (ERROR when no keys are left to use,
   WARN when recent ones still are), weak keys it drops (WARN) and recovery (INFO), with the
   registration and issuer in the log context. The cats module uses the log4cats API and needs a

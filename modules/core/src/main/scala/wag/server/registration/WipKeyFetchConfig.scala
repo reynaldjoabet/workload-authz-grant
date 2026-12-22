@@ -20,11 +20,11 @@ import wag.model.*
   *   not stop its Agents at once
   */
 final case class WipKeyFetchConfig(
-    ttl: NonNegativeDuration = NonNegativeDuration(10, MINUTES),
-    minRefreshInterval: NonNegativeDuration = NonNegativeDuration(30, SECONDS),
+    ttl: PositiveDuration = PositiveDuration(10, MINUTES),
+    minRefreshInterval: PositiveDuration = PositiveDuration(30, SECONDS),
     maxBodyBytes: ByteLimit = ByteLimit(512 * 1024),
     fetchTimeout: PositiveDuration = PositiveDuration(5, SECONDS),
-    maxStale: NonNegativeDuration = NonNegativeDuration(1, HOURS)
+    maxStale: PositiveDuration = PositiveDuration(1, HOURS)
 )
 
 object WipKeyFetchConfig {

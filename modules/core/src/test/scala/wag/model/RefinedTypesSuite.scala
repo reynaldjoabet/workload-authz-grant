@@ -138,15 +138,11 @@ class RefinedTypesSuite extends FunSuite {
 
   test("durations from literals are checked while compiling, others when they are created") {
     assertEquals(PositiveDuration(30, SECONDS): FiniteDuration, 30.seconds)
-    assertEquals(NonNegativeDuration(0, SECONDS): FiniteDuration, Duration.Zero)
-    assert(compileErrors("PositiveDuration(0, SECONDS)").contains("Should be longer than zero"))
-    assert(compileErrors("NonNegativeDuration(-1, SECONDS)").contains("Should not be negative"))
+    assertEquals(PositiveDuration(0, SECONDS): FiniteDuration, Duration.Zero)
+    assert(compileErrors("PositiveDuration(-1, SECONDS)").contains("Should not be negative"))
     assert(compileErrors("val n = 30L; PositiveDuration(n, SECONDS)").contains("not a constant"))
-    assert(PositiveDuration.either(1.milli).isRight)
-    assert(PositiveDuration.either(Duration.Zero).isLeft)
-    assert(PositiveDuration.either(-(1.second)).isLeft)
-    assert(NonNegativeDuration.either(Duration.Zero).isRight)
-    assert(NonNegativeDuration.either(-(1.milli)).isLeft)
+    assert(PositiveDuration.either(Duration.Zero).isRight)
+    assert(PositiveDuration.either(-(1.milli)).isLeft)
   }
 
   test("allowed algorithms are at least one, and public-key only") {

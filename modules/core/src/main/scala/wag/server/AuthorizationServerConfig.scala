@@ -28,7 +28,7 @@ final case class AuthorizationServerConfig(
     issuer: IssuerId,
     tokenEndpoint: HttpsUrl,
     acceptTokenEndpointAsAudience: Boolean = true,
-    clockSkew: NonNegativeDuration = NonNegativeDuration(30, SECONDS),
+    clockSkew: PositiveDuration = PositiveDuration(30, SECONDS),
     maxAssertionLifetime: PositiveDuration = PositiveDuration(5, MINUTES),
     allowedAlgorithms: AllowedAlgorithms = AllowedAlgorithms.all,
     accessTokenTtl: PositiveDuration = PositiveDuration(5, MINUTES),
