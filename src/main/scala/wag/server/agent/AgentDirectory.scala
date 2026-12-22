@@ -24,7 +24,7 @@ final case class AgentLimitReached(registration: RegistrationId)
   * without AS action, so a registration can cap it (section 10).
   */
 trait AgentDirectory[F[_]] {
-  def observe(
+  def accept(
       reg: WipRegistration,
       agent: AgentId,
       nickname: Option[Nickname],
@@ -43,7 +43,7 @@ object AgentDirectory {
   def inMemory[F[_]: Sync]: F[AgentDirectory[F]] =
     Ref.of[F, Known](Known(Map.empty, Map.empty)).map { ref =>
       new AgentDirectory[F] {
-        def observe(
+        def accept(
             reg: WipRegistration,
             agent: AgentId,
             nickname: Option[Nickname],

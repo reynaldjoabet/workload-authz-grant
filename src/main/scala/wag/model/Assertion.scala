@@ -12,7 +12,7 @@ final class Assertion private (val value: String) {
   override def toString: String = "Assertion([redacted])"
 
   override def equals(other: Any): Boolean = other match {
-    case that: Assertion => ConstantTime.same(value, that.value)
+    case that: Assertion => ConstantTimeEquality.areEqual(value, that.value)
     case _               => false
   }
 

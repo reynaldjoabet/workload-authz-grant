@@ -22,7 +22,7 @@ final class AccessToken(val value: String) {
   override def toString: String = "AccessToken([redacted])"
 
   override def equals(other: Any): Boolean = other match {
-    case that: AccessToken => ConstantTime.same(value, that.value)
+    case that: AccessToken => ConstantTimeEquality.areEqual(value, that.value)
     case _                 => false
   }
 
@@ -33,11 +33,11 @@ object AccessToken {
   given CanEqual[AccessToken, AccessToken] = CanEqual.derived
 }
 
-final case class IssuedToken(value: AccessToken, expiresInSeconds: Long, scope: Set[Scope])
+final case class IssuedAccessToken(token: AccessToken, expiresInSeconds: Long, scope: Set[Scope])
 
 /** Mints the access token. Its format is the AS's business; the draft does not define it. */
 trait AccessTokenIssuer[F[_]] {
-  def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedToken]
+  def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedAccessToken]
 }
 
 /** Signed JWT access tokens.
@@ -60,7 +60,7 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
   /** For resource servers that verify the tokens. */
   def publicJwks: JWKSet = JWKSet(signingKey.toPublicJWK)
 
-  def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedToken] =
+  def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedAccessToken] =
     Clock[F].realTimeInstant.flatMap { now =>
       val byTtl  = now.plusMillis(config.accessTokenTtl.toMillis)
       val capped = if (wag.claims.expiresAt.isBefore(byTtl)) wag.claims.expiresAt else byTtl
@@ -79,7 +79,7 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
         val claims = access.resource.fold(builder)(r => builder.audience(r)).build()
         val jwt    = SignedJWT(header, claims)
         jwt.sign(signer)
-        IssuedToken(AccessToken(jwt.serialize()), secondsBetween(now, exp), access.scope)
+        IssuedAccessToken(AccessToken(jwt.serialize()), secondsBetween(now, exp), access.scope)
       }
     }
 

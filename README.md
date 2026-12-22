@@ -129,7 +129,7 @@ src/main/scala/wag/
 ├── ScopeExamples.scala                example scopes, ours and real providers' (not in the draft)
 ├── model/                             types both sides share
 │   ├── Assertion.scala                a signed JWT (a WAG); hides its value when printed
-│   ├── ConstantTime.scala             compares credentials in constant time
+│   ├── ConstantTimeEquality.scala     compares credentials in constant time
 │   ├── RefinedTypes.scala             iron refined types: IssuerId, AgentId, JwtId, ...
 │   ├── VerificationKeys.scala         a JWK Set with no RSA key under 2048 bits
 │   ├── IssuerMetadata.scala           the metadata a WIP publishes and an AS reads

@@ -42,7 +42,7 @@ final class WagValidator[F[_]: Sync](
       _      <- EitherT(replay.firstUse(reg.id, claims.jwtId, acceptedUntil(claims.expiresAt), now).map { fresh =>
         Either.cond(fresh, (), WagError.Replayed)
       })
-      record <- EitherT(agents.observe(reg, claims.subject, claims.nickname, now))
+      record <- EitherT(agents.accept(reg, claims.subject, claims.nickname, now))
         .leftMap(limit => WagError.AgentLimitReached(limit.registration))
     } yield ValidatedWag(reg, record.key, claims)
     checks.value
@@ -90,7 +90,7 @@ final class WagValidator[F[_]: Sync](
     * keys: refresh once and try again.
     */
   private def verifySignature(jwt: SignedJWT, reg: WipRegistration): Result[Unit] = {
-    def attempt(set: VerificationKeys): Option[Either[WagError, Unit]] = {
+    def verifyWith(set: VerificationKeys): Option[Either[WagError, Unit]] = {
       val candidates = candidateKeys(jwt.getHeader, set)
       if (candidates.isEmpty) None
       else if (candidates.exists(k => verifier(k).exists(v => Try(jwt.verify(v)).getOrElse(false))))
@@ -99,11 +99,11 @@ final class WagValidator[F[_]: Sync](
     }
 
     EitherT(keys.keysFor(reg)).leftMap(WagError.KeysUnavailable(_)).flatMap { set =>
-      attempt(set) match {
+      verifyWith(set) match {
         case Some(result) => EitherT.fromEither[F](result)
         case None         =>
           EitherT(keys.refresh(reg)).leftMap(WagError.KeysUnavailable(_)).flatMap { fresh =>
-            EitherT.fromEither[F](attempt(fresh).getOrElse(Left(WagError.NoMatchingKey)))
+            EitherT.fromEither[F](verifyWith(fresh).getOrElse(Left(WagError.NoMatchingKey)))
           }
       }
     }

@@ -72,7 +72,7 @@ object WipKeyResolver {
       fetchTimeout: PositiveDuration = PositiveDuration(5, SECONDS),
       maxStale: NonNegativeDuration = NonNegativeDuration(1, HOURS)
   ): F[WipKeyResolver[F]] =
-    (Ref.of[F, Map[RegistrationId, Cached]](Map.empty), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {
+    (Ref.of[F, Map[RegistrationId, CacheEntry]](Map.empty), Ref.of[F, Map[RegistrationId, Mutex[F]]](Map.empty)).mapN {
       (cache, locks) =>
         HttpWipKeyResolver[F](
           LoggerFactory[F].getLoggerFromName(LoggerName),
@@ -90,7 +90,7 @@ object WipKeyResolver {
   private[wag] val LoggerName = "wag.server.registration.WipKeyResolver"
 
   /** What is known about one registration's keys: the last ones fetched, and the last failure if it came after them. */
-  private[wag] final case class Cached(
+  private[wag] final case class CacheEntry(
       keys: Option[VerificationKeys],
       fetchedAt: Instant,
       failure: Option[String],
@@ -113,7 +113,7 @@ object WipKeyResolver {
 private final class HttpWipKeyResolver[F[_]: Async](
     logger: StructuredLogger[F],
     client: Client[F],
-    cache: Ref[F, Map[RegistrationId, WipKeyResolver.Cached]],
+    cache: Ref[F, Map[RegistrationId, WipKeyResolver.CacheEntry]],
     locks: Ref[F, Map[RegistrationId, Mutex[F]]],
     ttl: FiniteDuration,
     minRefreshInterval: FiniteDuration,
@@ -126,44 +126,49 @@ private final class HttpWipKeyResolver[F[_]: Async](
   def keysFor(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     reg.keySource match {
       case KeySource.Jwks(set) => set.asRight[String].pure[F]
-      case _                   => cached(reg, ttl)
+      case _                   => keysNoOlderThan(reg, ttl)
     }
 
   def refresh(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     reg.keySource match {
       case KeySource.Jwks(set) => set.asRight[String].pure[F]
-      case _                   => cached(reg, minRefreshInterval)
+      case _                   => keysNoOlderThan(reg, minRefreshInterval)
     }
 
   /** Keys at most `maxAge` old, fetching them if needed. The cache is checked again under the lock, because another
     * request may have fetched while this one waited.
     */
-  private def cached(reg: WipRegistration, maxAge: FiniteDuration): F[Either[String, VerificationKeys]] =
-    answer(reg, maxAge).flatMap {
+  private def keysNoOlderThan(reg: WipRegistration, maxAge: FiniteDuration): F[Either[String, VerificationKeys]] =
+    answerWithoutFetching(reg, maxAge).flatMap {
       case Some(result) => result.pure[F]
       case None         =>
         lockFor(reg.id).flatMap {
           _.lock.surround {
-            answer(reg, maxAge).flatMap {
+            answerWithoutFetching(reg, maxAge).flatMap {
               case Some(result) => result.pure[F]
-              case None         => Clock[F].realTimeInstant.flatMap(now => fetch(reg).flatMap(record(reg, now, _)))
+              case None         => Clock[F].realTimeInstant.flatMap(now => fetch(reg).flatMap(recordFetch(reg, now, _)))
             }
           }
         }
     }
 
   /** The answer without fetching, if there is one: keys young enough, or a failure too recent to fetch again. */
-  private def answer(reg: WipRegistration, maxAge: FiniteDuration): F[Option[Either[String, VerificationKeys]]] =
+  private def answerWithoutFetching(
+      reg: WipRegistration,
+      maxAge: FiniteDuration
+  ): F[Option[Either[String, VerificationKeys]]] =
     (Clock[F].realTimeInstant, cache.get.map(_.get(reg.id))).mapN { (now, entry) =>
       entry.flatMap { c =>
         val young = c.keys.filter(_ => c.fetchedAt.plusMillis(maxAge.toMillis).isAfter(now))
         young.map(_.asRight[String]).orElse {
-          c.failure.filter(_ => c.failedAt.plusMillis(minRefreshInterval.toMillis).isAfter(now)).map(staleOr(c, _, now))
+          c.failure
+            .filter(_ => c.failedAt.plusMillis(minRefreshInterval.toMillis).isAfter(now))
+            .map(staleKeysOr(c, _, now))
         }
       }
     }
 
-  private def record(
+  private def recordFetch(
       reg: WipRegistration,
       now: Instant,
       result: Either[String, VerificationKeys]
@@ -174,14 +179,15 @@ private final class HttpWipKeyResolver[F[_]: Async](
         result match {
           case Right(keys) =>
             val log =
-              if (before.exists(_.failure.isDefined)) logger.info(context(reg))(recovered(reg)) else Async[F].unit
-            (all.updated(reg.id, Cached(Some(keys), now, None, now)), (result, log))
+              if (before.exists(_.failure.isDefined)) logger.info(context(reg))(recoveredMessage(reg))
+              else Async[F].unit
+            (all.updated(reg.id, CacheEntry(Some(keys), now, None, now)), (result, log))
           case Left(e) =>
-            val entry  = before.fold(Cached(None, now, Some(e), now))(_.copy(failure = Some(e), failedAt = now))
-            val answer = staleOr(entry, e, now)
+            val entry  = before.fold(CacheEntry(None, now, Some(e), now))(_.copy(failure = Some(e), failedAt = now))
+            val answer = staleKeysOr(entry, e, now)
             val log    = answer match {
-              case Right(_) => logger.warn(context(reg))(failedStale(reg, e, entry.fetchedAt))
-              case Left(_)  => logger.error(context(reg))(failedNoKeys(reg, e))
+              case Right(_) => logger.warn(context(reg))(staleKeysMessage(reg, e, entry.fetchedAt))
+              case Left(_)  => logger.error(context(reg))(noKeysMessage(reg, e))
             }
             (all.updated(reg.id, entry), (answer, log))
         }
@@ -191,18 +197,18 @@ private final class HttpWipKeyResolver[F[_]: Async](
   private def context(reg: WipRegistration): Map[String, String] =
     Map("registration" -> reg.id, "issuer" -> reg.issuer)
 
-  private def failedNoKeys(reg: WipRegistration, e: String) =
+  private def noKeysMessage(reg: WipRegistration, e: String) =
     s"Fetching the keys of WIP registration ${reg.id} failed, and no earlier keys are usable: its token requests fail " +
       s"with temporarily_unavailable until a fetch works. $e"
 
-  private def failedStale(reg: WipRegistration, e: String, fetchedAt: Instant) =
+  private def staleKeysMessage(reg: WipRegistration, e: String, fetchedAt: Instant) =
     s"Fetching the keys of WIP registration ${reg.id} failed; still using the keys fetched at $fetchedAt. $e"
 
-  private def recovered(reg: WipRegistration) =
+  private def recoveredMessage(reg: WipRegistration) =
     s"Fetched the keys of WIP registration ${reg.id} again after a failure"
 
   /** The last keys fetched if they are less than `maxStale` old, otherwise the error. */
-  private def staleOr(c: Cached, error: String, now: Instant): Either[String, VerificationKeys] =
+  private def staleKeysOr(c: CacheEntry, error: String, now: Instant): Either[String, VerificationKeys] =
     c.keys.filter(_ => c.fetchedAt.plusMillis(maxStale.toMillis).isAfter(now)).toRight(error)
 
   private def lockFor(id: RegistrationId): F[Mutex[F]] =

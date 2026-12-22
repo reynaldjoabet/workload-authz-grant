@@ -398,7 +398,7 @@ final class AccessToken(val value: String) {
 s"token: $token"                     // "token: AccessToken([redacted])"
 ```
 
-This also covers the classes that contain it: printing a whole `TokenResponse` or `IssuedToken` shows
+This also covers the classes that contain it: printing a whole `TokenResponse` or `IssuedAccessToken` shows
 `AccessToken([redacted])` for the token.
 
 **It isn't a `case class`.** A case class is a `Product`: its fields can be listed without calling

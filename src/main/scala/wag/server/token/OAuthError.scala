@@ -46,7 +46,7 @@ object OAuthError {
   /** @param retryAfter
     *   sent as `Retry-After` with `temporarily_unavailable`, the one error a client should retry as it is
     */
-  def fromWag(e: WagError, errorUri: Option[HttpsUrl], retryAfter: Option[FiniteDuration] = None): OAuthError = {
+  def fromWagError(e: WagError, errorUri: Option[HttpsUrl], retryAfter: Option[FiniteDuration] = None): OAuthError = {
     import WagError.*
     e match {
       case UntrustedIssuer(iss) =>
@@ -80,7 +80,7 @@ object OAuthError {
     }
   }
 
-  def fromPolicy(d: PolicyDenial, agent: AgentKey, errorUri: Option[HttpsUrl]): OAuthError =
+  def fromPolicyDenial(d: PolicyDenial, agent: AgentKey, errorUri: Option[HttpsUrl]): OAuthError =
     d match {
       case PolicyDenial.NoPermission =>
         OAuthError(OAuthErrorCode.InvalidGrant, s"${Admin}Agent $agent holds no permission", errorUri)

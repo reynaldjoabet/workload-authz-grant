@@ -9,7 +9,7 @@ final class HttpsUrlConstraint
 
 object HttpsUrlConstraint {
   given Constraint[String, HttpsUrlConstraint] {
-    override inline def test(inline value: String): Boolean = UriChecks.https(value)
+    override inline def test(inline value: String): Boolean = UriChecks.checkHttpsUrl(value)
     override inline def message: String                     = "Should be an https URL with a host and no fragment"
   }
 }
@@ -19,7 +19,7 @@ final class IssuerUrlConstraint
 
 object IssuerUrlConstraint {
   given Constraint[String, IssuerUrlConstraint] {
-    override inline def test(inline value: String): Boolean = UriChecks.httpsWithoutQuery(value)
+    override inline def test(inline value: String): Boolean = UriChecks.checkIssuerUrl(value)
     override inline def message: String = "Should be an https URL with a host and no query or fragment"
   }
 }
@@ -29,7 +29,7 @@ final class ResourceUriConstraint
 
 object ResourceUriConstraint {
   given Constraint[String, ResourceUriConstraint] {
-    override inline def test(inline value: String): Boolean = UriChecks.absolute(value)
+    override inline def test(inline value: String): Boolean = UriChecks.checkResourceUri(value)
     override inline def message: String                     = "Should be an absolute URI without a fragment"
   }
 }

@@ -36,7 +36,7 @@ object TokenRequest {
         OAuthError.unsupportedGrantType(s"unsupported grant_type $grantType")
       )
       raw       <- required(form, "assertion")
-      assertion <- Assertion.either(raw).leftMap(e => OAuthError.fromWag(WagError.Malformed(e), None))
+      assertion <- Assertion.either(raw).leftMap(e => OAuthError.fromWagError(WagError.Malformed(e), None))
       resource  <- resourceOf(form)
       scopeArg  <- optional(form, "scope")
       scope     <- scopeArg

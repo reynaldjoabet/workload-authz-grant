@@ -14,32 +14,32 @@ import scala.util.Try
   */
 object UriChecks {
 
-  /** An https URL with a host and no fragment. */
-  inline def https(inline value: String): Boolean = ${ httpsCode('value) }
+  /** An https URL with a host and no fragment: the rule of [[HttpsUrl]]. */
+  inline def checkHttpsUrl(inline value: String): Boolean = ${ httpsUrlCode('value) }
 
-  /** The same, and no query. */
-  inline def httpsWithoutQuery(inline value: String): Boolean = ${ httpsWithoutQueryCode('value) }
+  /** The same, and no query: the rule of [[IssuerId]]. */
+  inline def checkIssuerUrl(inline value: String): Boolean = ${ issuerUrlCode('value) }
 
-  /** An absolute URI without a fragment. */
-  inline def absolute(inline value: String): Boolean = ${ absoluteCode('value) }
+  /** An absolute URI without a fragment: the rule of [[ResourceUri]]. */
+  inline def checkResourceUri(inline value: String): Boolean = ${ resourceUriCode('value) }
 
-  def isHttps(value: String): Boolean = parse(value).exists(https)
+  def isHttpsUrl(value: String): Boolean = parse(value).exists(hasHttpsAndHost)
 
-  def isHttpsWithoutQuery(value: String): Boolean = parse(value).exists(u => https(u) && u.getRawQuery == null)
+  def isIssuerUrl(value: String): Boolean = parse(value).exists(u => hasHttpsAndHost(u) && u.getRawQuery == null)
 
-  def isAbsolute(value: String): Boolean = parse(value).exists(u => u.isAbsolute && u.getRawFragment == null)
+  def isResourceUri(value: String): Boolean = parse(value).exists(u => u.isAbsolute && u.getRawFragment == null)
 
   private def parse(value: String): Option[URI] = Try(URI(value)).toOption
 
-  private def https(u: URI): Boolean =
+  private def hasHttpsAndHost(u: URI): Boolean =
     "https".equals(u.getScheme) && u.getHost != null && u.getHost.nonEmpty && u.getRawFragment == null
 
-  private def httpsCode(value: Expr[String])(using Quotes): Expr[Boolean] =
-    value.value.fold('{ isHttps($value) })(v => Expr(isHttps(v)))
+  private def httpsUrlCode(value: Expr[String])(using Quotes): Expr[Boolean] =
+    value.value.fold('{ isHttpsUrl($value) })(v => Expr(isHttpsUrl(v)))
 
-  private def httpsWithoutQueryCode(value: Expr[String])(using Quotes): Expr[Boolean] =
-    value.value.fold('{ isHttpsWithoutQuery($value) })(v => Expr(isHttpsWithoutQuery(v)))
+  private def issuerUrlCode(value: Expr[String])(using Quotes): Expr[Boolean] =
+    value.value.fold('{ isIssuerUrl($value) })(v => Expr(isIssuerUrl(v)))
 
-  private def absoluteCode(value: Expr[String])(using Quotes): Expr[Boolean] =
-    value.value.fold('{ isAbsolute($value) })(v => Expr(isAbsolute(v)))
+  private def resourceUriCode(value: Expr[String])(using Quotes): Expr[Boolean] =
+    value.value.fold('{ isResourceUri($value) })(v => Expr(isResourceUri(v)))
 }

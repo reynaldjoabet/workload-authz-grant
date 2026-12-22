@@ -96,13 +96,13 @@ object AuthorizationServerRoutes {
     given codec: JsonValueCodec[ErrorBody] =
       JsonCodecMaker.make(CodecMakerConfig.withFieldNameMapper(JsonCodecMaker.enforce_snake_case))
 
-    def from(e: OAuthError): ErrorBody = ErrorBody(e.error.value, allowedChars(e.description), e.uri)
+    def from(e: OAuthError): ErrorBody = ErrorBody(e.error.value, replaceDisallowedChars(e.description), e.uri)
 
     /** RFC 6749 section 5.2: `error_description` MUST NOT include characters outside %x20-21 / %x23-5B / %x5D-7E. A
       * description can quote the assertion, so the others, `"` and `\\` included, are written as '?'. That also keeps
       * half a surrogate pair, on which jsoniter throws, out of the JSON.
       */
-    private def allowedChars(s: String): String =
+    private def replaceDisallowedChars(s: String): String =
       s.map(c => if (c >= 0x20 && c <= 0x7e && c != '"' && c != '\\') c else '?')
   }
 }

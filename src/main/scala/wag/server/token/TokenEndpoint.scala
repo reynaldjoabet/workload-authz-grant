@@ -39,12 +39,12 @@ final class TokenEndpoint[F[_]: Sync](
     val flow: Result[TokenResponse] = for {
       _   <- EitherT.fromEither[F](checkResource(request))
       wag <- EitherT(validator.validate(request.assertion))
-        .leftMap(OAuthError.fromWag(_, config.errorUri, Some(config.retryAfter)))
+        .leftMap(OAuthError.fromWagError(_, config.errorUri, Some(config.retryAfter)))
       requested <- EitherT.fromEither[F](requestedScope(wag, request.scope))
       access    <- EitherT(policy.decide(wag, request.resource, requested))
-        .leftMap(OAuthError.fromPolicy(_, wag.agent, config.errorUri))
-      token <- EitherT.liftF(tokens.issue(wag, access))
-    } yield TokenResponse(token.value, token.expiresInSeconds, token.scope)
+        .leftMap(OAuthError.fromPolicyDenial(_, wag.agent, config.errorUri))
+      issued <- EitherT.liftF(tokens.issue(wag, access))
+    } yield TokenResponse(issued.token, issued.expiresInSeconds, issued.scope)
     flow.value
   }
 
