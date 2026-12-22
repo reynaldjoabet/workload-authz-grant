@@ -245,6 +245,8 @@ the same way and pass the same tests as the in-memory pair, so choose by library
 
 - The libraries are optional dependencies: add the one you use to your own build (versions in
   [project/Dependencies.scala](project/Dependencies.scala)).
+- Every value with a rule is read and written as its iron type, and the codec checks what it reads: iron's own for
+  doobie and skunk (add `iron-doobie` or `iron-skunk` as well), ours for Magnum and Quill.
 - The tables are in [V1__wag.sql](modules/core/src/main/resources/wag/postgres/V1__wag.sql). Run it with your own
   migrations. Expired `jti` rows stay until a job of yours deletes them; the statement is in that file.
 - Magnum and Quill can't stop a running query when its fiber is interrupted. Set PostgreSQL's `statement_timeout`.
@@ -266,6 +268,7 @@ modules/core/src/main/scala/wag/
 │   ├── IssuerMetadata.scala           the metadata a WIP publishes and an AS reads
 │   ├── Constraints.scala              iron constraints for URLs, durations and algorithms
 │   ├── UriChecks.scala                the URI rules, run on literals while compiling
+│   ├── UrlCodecs.scala                the JSON codecs of the URL types
 │   └── DifferentiatingClaim.scala     claim + value that tell WIPs on one issuer apart
 ├── provider/                          the Platform side (section 5.1)
 │   ├── WagSigner.scala                builds and signs WAGs
@@ -315,6 +318,7 @@ except for the last four and the PostgreSQL stores:
     ├── registration/WipKeyResolver.scala      static keys, or fetched over HTTPS and cached
     ├── agent/AgentDirectory.scala             interface and in-memory store
     ├── agent/*AgentDirectory.scala            PostgreSQL: Doobie, Skunk (cats); Magnum, Quill (zio)
+    ├── postgres/*Codecs.scala                 columns as iron types, for the libraries that need it
     ├── validation/ReplayGuard.scala           interface and in-memory store
     ├── validation/*ReplayGuard.scala          PostgreSQL: Doobie, Skunk (cats); Magnum, Quill (zio)
     ├── validation/WagValidator.scala          runs WagChecks with keys and stores

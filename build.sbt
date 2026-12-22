@@ -62,7 +62,9 @@ lazy val cats = (project in file("modules/cats"))
       log4catsCore,
       doobieCore      % Optional,
       doobiePostgres  % Optional,
+      ironDoobie      % Optional,
       skunk           % Optional,
+      ironSkunk       % Optional,
       munitCatsEffect % Test,
       log4catsTesting % Test
     )

@@ -12,7 +12,7 @@ object Dependencies {
     val log4cats         = "2.8.0"
     val zio              = "2.1.28"
     val zioHttp          = "3.12.1"
-    val doobie           = "1.0.0-RC14"
+    val doobie           = "1.0.0-RC13" // the one iron-doobie is built for
     val skunk            = "2.0.0-RC3"
     val magnum           = "2.0.0"
     val quill            = "4.9.0"
@@ -55,6 +55,10 @@ object Dependencies {
   lazy val doobieCore     = "org.typelevel" %% "doobie-core"     % Version.doobie
   lazy val doobiePostgres = "org.typelevel" %% "doobie-postgres" % Version.doobie
   lazy val skunk          = "org.tpolecat"  %% "skunk-core"      % Version.skunk
+
+  // doobie and skunk codecs for refined types, which check what they read. Magnum and Quill have none.
+  lazy val ironDoobie = "io.github.iltotore" %% "iron-doobie" % Version.iron
+  lazy val ironSkunk  = "io.github.iltotore" %% "iron-skunk"  % Version.iron
 
   // SQL on ZIO. Magnum takes SQL as text; Quill (ProtoQuill, its Scala 3 version) writes it from Scala queries. Neither
   // can stop a running query when its fiber is interrupted: set Postgres' statement_timeout.

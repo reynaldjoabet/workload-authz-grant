@@ -6,7 +6,7 @@ import io.getquill.jdbczio.Quill
 import java.time.Instant
 import javax.sql.DataSource
 import zio.test.{Spec, ZIOSpecDefault, assertTrue}
-import zio.{ULayer, ZIO, ZLayer}
+import zio.{ULayer, URLayer, ZIO, ZLayer}
 
 import wag.model.*
 import wag.server.agent.*
@@ -94,28 +94,42 @@ abstract class StorageSpec(name: String) extends ZIOSpecDefault {
         .map(r => assertTrue(r.count(_.isRight) == 20))
     }.provide(storage)
   )
-
-  /** A database of its own, with the empty tables. */
-  protected val database: ULayer[DataSource] =
-    ZLayer.scoped {
-      ZIO
-        .acquireRelease(ZIO.attemptBlocking(TestDatabase.create()))(db => ZIO.attemptBlocking(db.drop()).orDie)
-        .map(_.dataSource)
-        .orDie
-    }
 }
 
 object InMemoryStorageSpec extends StorageSpec("in memory") {
   def storage: ULayer[ReplayGuard & AgentDirectory] = ReplayGuard.inMemory ++ AgentDirectory.inMemory
 }
 
-object MagnumStorageSpec extends StorageSpec("Magnum") {
-  def storage: ULayer[ReplayGuard & AgentDirectory] =
-    (database >>> TransactorZIO.layer) >>> (MagnumReplayGuard.layer ++ MagnumAgentDirectory.layer)
+/** On a database of its own for each test. */
+abstract class PostgresStorageSpec(name: String) extends StorageSpec(name) {
+  def storageOn: URLayer[DataSource, ReplayGuard & AgentDirectory]
+
+  def storage: ULayer[ReplayGuard & AgentDirectory] = database(_ => ()) >>> storageOn
+
+  private def database(prepare: TestDatabase => Unit): ULayer[DataSource] =
+    ZLayer.scoped {
+      ZIO
+        .acquireRelease(ZIO.attemptBlocking(TestDatabase.create()))(db => ZIO.attemptBlocking(db.drop()).orDie)
+        .tap(db => ZIO.attemptBlocking(prepare(db)))
+        .map(_.dataSource)
+        .orDie
+    }
+
+  override def spec: Spec[Any, Any] =
+    super.spec + test(s"$name: a stored nickname that breaks its rule fails the request") {
+      ZIO.serviceWithZIO[AgentDirectory](_.lookup(AgentKey(acme, agentId))).sandbox.either.map { found =>
+        val refused = found.left.exists(_.defects.exists(_.getMessage.contains("Should have a maximum length of 64")))
+        assertTrue(refused)
+      }
+    }.provide(database(_.insertBrokenAgent(acme, agentId)) >>> storageOn)
 }
 
-object QuillStorageSpec extends StorageSpec("Quill") {
-  def storage: ULayer[ReplayGuard & AgentDirectory] =
-    (database >>> Quill.Postgres.fromNamingStrategy(SnakeCase)) >>>
-      (QuillReplayGuard.layer ++ QuillAgentDirectory.layer)
+object MagnumStorageSpec extends PostgresStorageSpec("Magnum") {
+  def storageOn: URLayer[DataSource, ReplayGuard & AgentDirectory] =
+    TransactorZIO.layer >>> (MagnumReplayGuard.layer ++ MagnumAgentDirectory.layer)
+}
+
+object QuillStorageSpec extends PostgresStorageSpec("Quill") {
+  def storageOn: URLayer[DataSource, ReplayGuard & AgentDirectory] =
+    Quill.Postgres.fromNamingStrategy(SnakeCase) >>> (QuillReplayGuard.layer ++ QuillAgentDirectory.layer)
 }

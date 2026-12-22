@@ -3,12 +3,14 @@ package wag.server.agent
 import cats.data.OptionT
 import cats.effect.{MonadCancelThrow, Resource}
 import cats.syntax.all.*
-import java.time.{Instant, ZoneOffset}
-import skunk.codec.all.{int4, text, timestamptz}
+import io.github.iltotore.iron.skunk.given
+import java.time.Instant
+import skunk.codec.all.text
 import skunk.syntax.all.*
-import skunk.{Codec, Query, Session}
+import skunk.{Query, Session}
 
 import wag.model.*
+import wag.server.postgres.SkunkCodecs.{given, *}
 import wag.server.registration.WipRegistration
 
 /** An [[AgentDirectory]] in PostgreSQL, with skunk. The table is in `wag/postgres/V1__wag.sql`.
@@ -35,45 +37,46 @@ final class SkunkAgentDirectory[F[_]: MonadCancelThrow](sessions: Resource[F, Se
             .value
         }
       }
-      .flatMap(_.traverse(_.toRecord(key).liftTo[F]))
-      .map(_.toRight(AgentLimitReached(reg.id)))
+      .map(_.map(_.toRecord(key)).toRight(AgentLimitReached(reg.id)))
   }
 
   def lookup(key: AgentKey): F[Option[AgentRecord]] =
-    sessions.use(_.option(find)((key.registration, key.agent))).flatMap(_.traverse(_.toRecord(key).liftTo[F]))
+    sessions.use(_.option(find)((key.registration, key.agent))).map(_.map(_.toRecord(key)))
 }
 
 object SkunkAgentDirectory {
 
   /** What an assertion says about an Agent: the parameters of both statements. */
-  private final case class Seen(registration: String, agent: String, nickname: Option[String], now: Instant)
+  private final case class Seen(registration: RegistrationId, agent: AgentId, nickname: Option[Nickname], now: Instant)
 
-  private val instant: Codec[Instant] = timestamptz.imap(_.toInstant)(_.atOffset(ZoneOffset.UTC))
-  private val row                     = (instant *: instant *: text.opt).to[KnownAgentRow]
+  private val registrationId = column[RegistrationId]
+  private val agentId        = column[AgentId]
+  private val nickname       = column[Nickname]
+  private val row            = (instant *: instant *: nickname.opt).to[KnownAgentRow]
 
-  private val find: Query[(String, String), KnownAgentRow] =
+  private val find: Query[(RegistrationId, AgentId), KnownAgentRow] =
     sql"""
       SELECT first_seen, last_seen, nickname
       FROM known_agent
-      WHERE registration_id = $text AND agent_id = $text
+      WHERE registration_id = $registrationId AND agent_id = $agentId
     """.query(row)
 
   private val update: Query[Seen, KnownAgentRow] =
     sql"""
       UPDATE known_agent
-      SET last_seen = $instant, nickname = coalesce(${text.opt}, nickname)
-      WHERE registration_id = $text AND agent_id = $text
+      SET last_seen = $instant, nickname = coalesce(${nickname.opt}, nickname)
+      WHERE registration_id = $registrationId AND agent_id = $agentId
       RETURNING first_seen, last_seen, nickname
     """.query(row).contramap(s => (s.now, s.nickname, s.registration, s.agent))
 
-  private val lock: Query[String, String] =
-    sql"SELECT pg_advisory_xact_lock(hashtextextended($text, 0))::text".query(text)
+  private val lock: Query[RegistrationId, String] =
+    sql"SELECT pg_advisory_xact_lock(hashtextextended($registrationId, 0))::text".query(text)
 
   /** No row if the registration has as many Agents as it may have. */
-  private val insert: Query[(Seen, Option[Int]), KnownAgentRow] =
+  private val insert: Query[(Seen, Option[AgentLimit]), KnownAgentRow] =
     sql"""
       WITH seen (registration_id, agent_id, nickname, now, max_agents) AS (
-        VALUES ($text, $text, ${text.opt}, $instant, ${int4.opt})
+        VALUES ($registrationId, $agentId, ${nickname.opt}, $instant, ${column[AgentLimit].opt})
       )
       INSERT INTO known_agent AS known (registration_id, agent_id, first_seen, last_seen, nickname)
       SELECT registration_id, agent_id, now, now, nickname

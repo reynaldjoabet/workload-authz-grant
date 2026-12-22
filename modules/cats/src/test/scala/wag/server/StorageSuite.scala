@@ -115,13 +115,23 @@ abstract class PostgresStorageSuite extends StorageSuite {
   // Before the first test, so that the start does not count towards that test's timeout.
   override def beforeAll(): Unit = TestDatabase.start()
 
-  protected val database: Resource[IO, TestDatabase] =
+  def storageOn(database: TestDatabase): Resource[IO, (ReplayGuard[IO], AgentDirectory[IO])]
+
+  def storage: Resource[IO, (ReplayGuard[IO], AgentDirectory[IO])] = database.flatMap(storageOn)
+
+  private val database: Resource[IO, TestDatabase] =
     Resource.make(IO.blocking(TestDatabase.create()))(db => IO.blocking(db.drop()))
+
+  test("a stored nickname that breaks its rule fails the request") {
+    database.evalTap(db => IO.blocking(db.insertBrokenAgent(acme, agentId))).flatMap(storageOn).use { (_, agents) =>
+      agents.lookup(AgentKey(acme, agentId)).attempt.map(found => assert(found.isLeft, found))
+    }
+  }
 }
 
 class DoobieStorageSuite extends PostgresStorageSuite {
-  def storage: Resource[IO, (ReplayGuard[IO], AgentDirectory[IO])] =
-    (database, Resource.eval(IO.executionContext)).mapN { (db, ec) =>
+  def storageOn(db: TestDatabase): Resource[IO, (ReplayGuard[IO], AgentDirectory[IO])] =
+    Resource.eval(IO.executionContext).map { ec =>
       val transactor = Transactor.fromDataSource[IO](db.dataSource, ec)
       (DoobieReplayGuard(transactor), DoobieAgentDirectory(transactor))
     }
@@ -131,15 +141,13 @@ class SkunkStorageSuite extends PostgresStorageSuite {
   private given TracerProvider[IO] = TracerProvider.noop
   private given MeterProvider[IO]  = MeterProvider.noop
 
-  def storage: Resource[IO, (ReplayGuard[IO], AgentDirectory[IO])] =
-    database.flatMap { db =>
-      Session
-        .Builder[IO]
-        .withHost(db.host)
-        .withPort(db.port)
-        .withUser(db.user)
-        .withDatabase(db.name)
-        .pooled(8)
-        .map(sessions => (SkunkReplayGuard(sessions), SkunkAgentDirectory(sessions)))
-    }
+  def storageOn(db: TestDatabase): Resource[IO, (ReplayGuard[IO], AgentDirectory[IO])] =
+    Session
+      .Builder[IO]
+      .withHost(db.host)
+      .withPort(db.port)
+      .withUser(db.user)
+      .withDatabase(db.name)
+      .pooled(8)
+      .map(sessions => (SkunkReplayGuard(sessions), SkunkAgentDirectory(sessions)))
 }

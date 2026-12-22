@@ -1,6 +1,7 @@
 package wag.server.validation
 
 import cats.effect.MonadCancelThrow
+import io.github.iltotore.iron.doobie.given
 import java.time.Instant
 import org.typelevel.doobie.*
 import org.typelevel.doobie.implicits.*
@@ -19,7 +20,7 @@ final class DoobieReplayGuard[F[_]: MonadCancelThrow](transactor: Transactor[F])
   def firstUse(registration: RegistrationId, jti: JwtId, acceptedUntil: Instant, now: Instant): F[Boolean] =
     sql"""
       INSERT INTO used_jwt_id AS used (registration_id, jti, accepted_until)
-      VALUES (${registration: String}, ${jti: String}, $acceptedUntil)
+      VALUES ($registration, $jti, $acceptedUntil)
       ON CONFLICT (registration_id, jti) DO UPDATE SET accepted_until = excluded.accepted_until
       WHERE used.accepted_until <= $now
     """.update.run.map(_ == 1).transact(transactor)

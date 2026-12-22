@@ -6,6 +6,7 @@ import java.time.Instant
 import zio.{UIO, URLayer, ZLayer}
 
 import wag.model.{JwtId, RegistrationId}
+import wag.server.postgres.QuillCodecs.given
 
 /** A [[ReplayGuard]] in PostgreSQL, with Quill, for an AS with several instances. The table is in
   * `wag/postgres/V1__wag.sql`.
@@ -21,7 +22,7 @@ final class QuillReplayGuard(quill: Quill.Postgres[SnakeCase]) extends ReplayGua
   def firstUse(registration: RegistrationId, jti: JwtId, acceptedUntil: Instant, now: Instant): UIO[Boolean] =
     run(sql"""
       INSERT INTO used_jwt_id AS used (registration_id, jti, accepted_until)
-      VALUES (${lift(registration: String)}, ${lift(jti: String)}, ${lift(acceptedUntil)})
+      VALUES (${lift(registration)}, ${lift(jti)}, ${lift(acceptedUntil)})
       ON CONFLICT (registration_id, jti) DO UPDATE SET accepted_until = excluded.accepted_until
       WHERE used.accepted_until <= ${lift(now)}
     """.as[Insert[Unit]]).map(_ == 1).orDie

@@ -6,12 +6,21 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 import scala.util.Using
 
+import wag.model.{AgentId, RegistrationId}
+
 /** A database with the empty tables of `V1__wag.sql`, on a PostgreSQL that this JVM starts once. */
 final class TestDatabase private (val name: String) {
   val host: String           = "localhost"
   val port: Int              = TestDatabase.server.getPort
   val user: String           = TestDatabase.User
   val dataSource: DataSource = TestDatabase.server.getDatabase(user, name)
+
+  /** Stores an Agent whose nickname is one character too long. */
+  def insertBrokenAgent(registration: RegistrationId, agent: AgentId): Unit =
+    TestDatabase.execute(
+      dataSource,
+      s"INSERT INTO known_agent VALUES ('$registration', '$agent', now(), now(), repeat('n', 65))"
+    )
 
   def drop(): Unit = TestDatabase.onServer(s"DROP DATABASE $name WITH (FORCE)")
 }

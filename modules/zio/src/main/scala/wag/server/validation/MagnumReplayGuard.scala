@@ -6,6 +6,7 @@ import java.time.Instant
 import zio.{UIO, URLayer, ZLayer}
 
 import wag.model.{JwtId, RegistrationId}
+import wag.server.postgres.MagnumCodecs.given
 
 /** A [[ReplayGuard]] in PostgreSQL, with Magnum, for an AS with several instances. The table is in
   * `wag/postgres/V1__wag.sql`.
@@ -19,7 +20,7 @@ final class MagnumReplayGuard(transactor: TransactorZIO) extends ReplayGuard {
     transactor.connect {
       sql"""
           INSERT INTO used_jwt_id AS used (registration_id, jti, accepted_until)
-          VALUES (${registration: String}, ${jti: String}, $acceptedUntil)
+          VALUES ($registration, $jti, $acceptedUntil)
           ON CONFLICT (registration_id, jti) DO UPDATE SET accepted_until = excluded.accepted_until
           WHERE used.accepted_until <= $now
         """.update.run() == 1
