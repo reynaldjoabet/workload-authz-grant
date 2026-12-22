@@ -2,7 +2,6 @@ package wag.model
 
 import com.github.plokhotnyuk.jsoniter_scala.core.*
 import com.github.plokhotnyuk.jsoniter_scala.macros.*
-import io.github.iltotore.iron.jsoniter.given
 
 /** The metadata a WIP publishes about itself (RFC 8414 or OIDC Discovery): the two fields that WAG needs.
   *

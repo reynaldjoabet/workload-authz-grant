@@ -2,10 +2,9 @@ package wag.server.metadata
 
 import com.github.plokhotnyuk.jsoniter_scala.core.*
 import com.github.plokhotnyuk.jsoniter_scala.macros.*
-import io.github.iltotore.iron.jsoniter.given
 
 import wag.Wag
-import wag.model.{HttpsUrl, IssuerId}
+import wag.model.{HttpsUrl, IssuerId, given}
 import wag.server.AuthorizationServerConfig
 
 /** Authorization server metadata (RFC 8414) advertising WAG support (section 8). Listing the WAG profile requires
