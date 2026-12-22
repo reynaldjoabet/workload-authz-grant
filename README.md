@@ -28,7 +28,12 @@ they use the same package and class names.
 | `modules/zio` | `workload-authz-grant-zio` | ZIO 2, zio-http | `wag.provider`, `wag.server` |
 | `modules/core` | `workload-authz-grant-core` | both of them; no effect library | `wag`, `wag.model`, and the shared types in `wag.server` |
 
-Every check, limit and error message is in `core`, so the two can't drift apart. `cats` and `zio` add
+A fourth module, `modules/authlete` (`workload-authz-grant-authlete`), is for authorization servers that run on
+[Authlete](https://www.authlete.com). Its token endpoint leaves the WAG checks to Authlete's servers instead of
+making them with `core`. It is a Scala port of what Authlete's Java libraries do, for ZIO only: see
+[docs/wag-in-authlete.md](docs/wag-in-authlete.md).
+
+Every check, limit and error message of the library's own server is in `core`, so `cats` and `zio` can't drift apart. `cats` and `zio` add
 the effects: the clock, key fetching, state, logging and HTTP.
 
 > **Status:** the draft is an individual Internet-Draft, not a working-group document, so it may
@@ -45,6 +50,9 @@ the effects: the clock, key fetching, state, logging and HTTP.
 - [docs/wag-in-agentgateway.md](docs/wag-in-agentgateway.md): how agentgateway gets and presents WAGs
   for the workloads behind it, and what to match when this library is the AS. Ends with references on
   WAG in general.
+- [docs/wag-in-authlete.md](docs/wag-in-authlete.md): how Authlete supports WAG, how to use it from Scala with
+  `modules/authlete`, and how it compares with the draft. [Their original comments](docs/wag-in-authlete-comments.md) are kept word
+  for word.
 - [docs/refined-types.md](docs/refined-types.md): how the code uses refined types, and why they are all
   `RefinedSubtype`.
 - [docs/zio-http-explained.md](docs/zio-http-explained.md): how zio-http works, with diagrams: handlers,

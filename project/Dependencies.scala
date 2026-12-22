@@ -19,6 +19,7 @@ object Dependencies {
     val postgresql       = "42.7.15"
     val embeddedPostgres = "2.2.3"
     val postgresBinaries = "19.0.0"
+    val authlete         = "4.55"       // WAG needs 4.54 or later
   }
 
   lazy val munit           = "org.scalameta" %% "munit"             % Version.munit
@@ -74,4 +75,7 @@ object Dependencies {
 
   // JOSE / JWT: parsing, signing and verifying. The WAG rules live in this project.
   lazy val nimbusJoseJwt = "com.nimbusds" % "nimbus-jose-jwt" % Version.nimbusJoseJwt
+
+  // Authlete's Java types, only for the authlete module.
+  lazy val authleteJavaCommon = "com.authlete" % "authlete-java-common" % Version.authlete
 }

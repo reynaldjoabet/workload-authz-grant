@@ -28,7 +28,7 @@ lazy val postgresTests = Seq(
 // The rules of the draft live in core, once. cats and zio run them with an effect library and an HTTP library, and
 // neither depends on the other, so an application gets only the one it uses.
 lazy val root = (project in file("."))
-  .aggregate(core, cats, zio)
+  .aggregate(core, cats, zio, authlete)
   .settings(
     name           := "workload-authz-grant",
     publish / skip := true
@@ -81,6 +81,20 @@ lazy val zio = (project in file("modules/zio"))
       zioHttp,
       magnumZio      % Optional,
       quillJdbcZio   % Optional,
+      zioTest        % Test,
+      zioTestSbt     % Test,
+      zioHttpTestkit % Test
+    )
+  )
+
+// A token endpoint that leaves the WAG checks to Authlete's servers, instead of making them with core. In ZIO; it takes
+// the refined types from core, and the HTTP client and form reading from zio.
+lazy val authlete = (project in file("modules/authlete"))
+  .dependsOn(zio % "compile->compile;test->test")
+  .settings(
+    name := "workload-authz-grant-authlete",
+    libraryDependencies ++= Seq(
+      authleteJavaCommon,
       zioTest        % Test,
       zioTestSbt     % Test,
       zioHttpTestkit % Test
