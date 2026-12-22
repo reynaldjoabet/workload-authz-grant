@@ -1,9 +1,11 @@
 package wag.server.http
 
+import java.io.IOException
+import java.nio.channels.ClosedChannelException
 import scala.concurrent.duration.SECONDS
-import zio.http.{Client, Header, Request, Response, Status, TestClient}
+import zio.http.*
 import zio.test.{Spec, TestClock, ZIOSpecDefault, assertTrue}
-import zio.{UIO, ZIO, durationInt}
+import zio.{Ref, Scope, Task, Trace, UIO, ZIO, durationInt}
 
 import wag.model.*
 
@@ -49,5 +51,43 @@ object CommonHttpClientSpec extends ZIOSpecDefault {
         result <- fiber.join
       } yield assertTrue(result.left.exists(_.contains("timed out")))
     }
-  ).provide(TestClient.layer)
+  ).provide(TestClient.layer) + suite("a closed connection")(
+    test("the request is sent again, at most twice, and not after another failure") {
+      for {
+        once    <- tries(ClosedChannelException(), 1)
+        always  <- tries(ClosedChannelException(), 100)
+        another <- tries(IOException("No route to host"), 1)
+      } yield assertTrue(once == (true, 2), always == (false, 3), another == (false, 1))
+    }
+  )
+
+  /** Whether `getJson` succeeds when the first `failures` tries fail like this, and how many it made. */
+  private def tries(failure: Throwable, failures: Int): UIO[(Boolean, Int)] =
+    for {
+      sent <- Ref.make(0)
+      client = ZClient.fromDriver(answering {
+        sent.updateAndGet(_ + 1).flatMap(n => ZIO.fail(failure).when(n <= failures).as(Response.ok))
+      })
+      result <- CommonHttpClient(client).getJson(url, limit, timeout).either
+      n      <- sent.get
+    } yield (result.isRight, n)
+
+  /** A client driver that gives every request this answer. */
+  private def answering(answer: Task[Response]): ZClient.Driver[Any, Scope, Throwable] =
+    new ZClient.Driver[Any, Scope, Throwable] {
+      def request(
+          version: Version,
+          method: Method,
+          url: URL,
+          headers: Headers,
+          body: Body,
+          sslConfig: Option[ClientSSLConfig],
+          proxy: Option[Proxy]
+      )(implicit trace: Trace): ZIO[Scope, Throwable, Response] = answer
+
+      def socket[Env1](version: Version, url: URL, headers: Headers, app: WebSocketApp[Env1])(implicit
+          trace: Trace,
+          ev: Scope =:= Scope
+      ): ZIO[Env1 & Scope, Throwable, Response] = ZIO.fail(UnsupportedOperationException("no WebSockets here"))
+    }
 }
