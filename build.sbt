@@ -19,6 +19,12 @@ ThisBuild / scalacOptions := Seq(
   "-Xmax-inlines:64"
 )
 
+// The storage tests start a PostgreSQL that stops with their JVM, so they get one of their own: sbt's keeps running.
+lazy val postgresTests = Seq(
+  Test / fork := true,
+  libraryDependencies ++= Seq(postgresql, embeddedPostgres, embeddedPostgresMacArm).map(_ % Test)
+)
+
 // The rules of the draft live in core, once. cats and zio run them with an effect library and an HTTP library, and
 // neither depends on the other, so an application gets only the one it uses.
 lazy val root = (project in file("."))
@@ -30,6 +36,7 @@ lazy val root = (project in file("."))
 
 lazy val core = (project in file("modules/core"))
   .settings(
+    postgresTests,
     name := "workload-authz-grant-core",
     libraryDependencies ++= Seq(
       jsoniterCore,
@@ -41,29 +48,37 @@ lazy val core = (project in file("modules/core"))
     )
   )
 
-// cats-effect, http4s and log4cats.
+// cats-effect, http4s and log4cats. The SQL libraries are Optional: an application that uses this module gets them only
+// if it adds them itself.
 lazy val cats = (project in file("modules/cats"))
   .dependsOn(core % "compile->compile;test->test")
   .settings(
+    postgresTests,
     name := "workload-authz-grant-cats",
     libraryDependencies ++= Seq(
       catsEffect,
       http4sDsl,
       http4sClient,
       log4catsCore,
+      doobieCore      % Optional,
+      doobiePostgres  % Optional,
+      skunk           % Optional,
       munitCatsEffect % Test,
       log4catsTesting % Test
     )
   )
 
-// ZIO and zio-http.
+// ZIO and zio-http. The SQL libraries are Optional here too.
 lazy val zio = (project in file("modules/zio"))
   .dependsOn(core % "compile->compile;test->test")
   .settings(
+    postgresTests,
     name := "workload-authz-grant-zio",
     libraryDependencies ++= Seq(
       zioCore,
       zioHttp,
+      magnumZio      % Optional,
+      quillJdbcZio   % Optional,
       zioTest        % Test,
       zioTestSbt     % Test,
       zioHttpTestkit % Test

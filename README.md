@@ -228,7 +228,26 @@ Server
 ```
 
 With more than one node, use `TokenEndpoint.layer` and `WagValidator.layer` with your own `ReplayGuard`
-and `AgentDirectory` layers instead of `TokenEndpoint.inMemory`.
+and `AgentDirectory` layers instead of `TokenEndpoint.inMemory`. There is one of each for PostgreSQL per database
+library (see [Shared storage](#shared-storage)).
+
+## Shared storage
+
+Four pairs of `ReplayGuard` and `AgentDirectory` keep their data in PostgreSQL, so that several nodes share it. They work
+the same way and pass the same tests as the in-memory pair, so choose by library:
+
+| Module | Library | Classes |
+|---|---|---|
+| cats | doobie | `DoobieReplayGuard`, `DoobieAgentDirectory` |
+| cats | skunk | `SkunkReplayGuard`, `SkunkAgentDirectory` |
+| zio | Magnum | `MagnumReplayGuard`, `MagnumAgentDirectory` |
+| zio | Quill | `QuillReplayGuard`, `QuillAgentDirectory` |
+
+- The libraries are optional dependencies: add the one you use to your own build (versions in
+  [project/Dependencies.scala](project/Dependencies.scala)).
+- The tables are in [V1__wag.sql](modules/core/src/main/resources/wag/postgres/V1__wag.sql). Run it with your own
+  migrations. Expired `jti` rows stay until a job of yours deletes them; the statement is in that file.
+- Magnum and Quill can't stop a running query when its fiber is interrupted. Set PostgreSQL's `statement_timeout`.
 
 ## Layout
 
@@ -263,6 +282,7 @@ modules/core/src/main/scala/wag/
     ├── agent/                         sections 4 and 6.1: identifying agents
     │   ├── AgentKey.scala             (registration, sub), never sub alone
     │   ├── AgentRecord.scala          what the AS knows about an agent
+    │   ├── KnownAgentRow.scala        the same, as a database stores it
     │   └── KnownAgents.scala          accepted on first assertion, optional cap
     ├── validation/                    sections 5.1 and 6.1: checking a WAG
     │   ├── WagChecks.scala            typ, iss, signature, aud, exp, iat, jti, scope
@@ -287,14 +307,16 @@ modules/core/src/main/scala/wag/
 ```
 
 `modules/cats/src/main/scala/wag/` and `modules/zio/src/main/scala/wag/` have the same files,
-except for the last four:
+except for the last four and the PostgreSQL stores:
 
 ```text
 ├── provider/WorkloadIdentityProvider.scala    issues WAGs, publishes keys and metadata
 └── server/
     ├── registration/WipKeyResolver.scala      static keys, or fetched over HTTPS and cached
     ├── agent/AgentDirectory.scala             interface and in-memory store
+    ├── agent/*AgentDirectory.scala            PostgreSQL: Doobie, Skunk (cats); Magnum, Quill (zio)
     ├── validation/ReplayGuard.scala           interface and in-memory store
+    ├── validation/*ReplayGuard.scala          PostgreSQL: Doobie, Skunk (cats); Magnum, Quill (zio)
     ├── validation/WagValidator.scala          runs WagChecks with keys and stores
     ├── policy/AuthorizationPolicy.scala       the policy interface
     ├── policy/ClaimMappingPolicy.scala        a policy made of PermissionRules
@@ -388,9 +410,9 @@ The draft leaves these to the implementation. Each one is configurable or replac
   can't contain `/`, so this is never ambiguous), with the
   `wip_iss` and `agent_sub` claims. Supply your own `AccessTokenIssuer` to change this.
 - **State:** `TokenEndpoint.inMemory` keeps replay and agent records in memory, so they are per
-  process and lost on restart. A deployment with more than one node needs shared implementations
-  of `ReplayGuard` (e.g. Redis `SET key value NX PX`) and `AgentDirectory`, or a WAG could be used
-  once on each node.
+  process and lost on restart. A deployment with more than one node needs a shared `ReplayGuard`
+  and `AgentDirectory`, or a WAG could be used once on each node: the ones for PostgreSQL
+  (see [Shared storage](#shared-storage)), or your own (e.g. Redis `SET key value NX PX`).
 
 ## Not implemented
 
