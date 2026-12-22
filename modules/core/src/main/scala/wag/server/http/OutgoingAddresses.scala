@@ -78,7 +78,8 @@ private[wag] object AddressKind {
   /** `10.0.0.0/8` */
   private def range(cidr: String): Range = {
     val (address, bits) = cidr.splitAt(cidr.indexOf('/'))
-    Range(InetAddress.ofLiteral(address).getAddress.toVector.map(_ & 0xff), bits.drop(1).toInt)
+    // getByName looks nothing up for a literal address. InetAddress.ofLiteral needs Java 22, and this runs on 21 too.
+    Range(InetAddress.getByName(address).getAddress.toVector.map(_ & 0xff), bits.drop(1).toInt)
   }
 
   private val PrivateV4 = List("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16").map(range)
