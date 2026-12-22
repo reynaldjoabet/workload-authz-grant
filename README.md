@@ -17,7 +17,18 @@ third-party authorization server **without anyone registering that workload ther
 
 This library implements both sides: the **WIP**, which issues WAGs, and the **AS**, which checks
 them and issues access tokens. On the AS side that covers registration, key discovery, validation,
-replay protection, agent tracking, policy, token issuance, metadata and http4s routes.
+replay protection, agent tracking, policy, token issuance, metadata and HTTP routes.
+
+It comes in two versions that follow the same rules. Pick the one for your effect library:
+
+| Module | Artifact | For | Packages |
+|---|---|---|---|
+| `modules/cats` | `workload-authz-grant-cats` | cats-effect, http4s, log4cats | `wag.provider`, `wag.server` |
+| `modules/zio` | `workload-authz-grant-zio` | ZIO 2, zio-http | `wag.zio.provider`, `wag.zio.server` |
+| `modules/core` | `workload-authz-grant-core` | both of them; no effect library | `wag`, `wag.model`, and the shared types in `wag.server` |
+
+Every check, limit and error message is in `core`, so the two can't drift apart. `cats` and `zio` add
+the effects: the clock, key fetching, state, logging and HTTP.
 
 > **Status:** the draft is an individual Internet-Draft, not a working-group document, so it may
 > still change. This code follows -02, and its version is `0.1.0-SNAPSHOT`.
@@ -46,11 +57,11 @@ sbt --client compile
 sbt --client test
 ```
 
-## Example
+## Example with cats-effect
 
 Both sides in one program. This is
-[ReadmeExampleSuite](src/test/scala/wag/ReadmeExampleSuite.scala), so it's compiled and run with
-the tests.
+[ReadmeExampleSuite](modules/cats/src/test/scala/wag/ReadmeExampleSuite.scala), so it's compiled and
+run with the tests.
 
 ```scala
 import cats.effect.IO
@@ -118,13 +129,104 @@ To serve it over HTTP, mount
 `AuthorizationServerRoutes(endpoint, AuthorizationServerMetadata.from(config))`. This gives
 `POST /token` and `GET /.well-known/oauth-authorization-server`.
 
+## Example with ZIO
+
+The same program. This is
+[ReadmeExampleSpec](modules/zio/src/test/scala/wag/zio/ReadmeExampleSpec.scala). Errors are typed:
+`issueWag` fails with a `WagIssuanceError` and `handle` with an `OAuthError`.
+
+```scala
+import com.nimbusds.jose.jwk.Curve
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator
+import zio.{ZIO, ZLayer}
+import wag.Wag
+import wag.model.*
+import wag.server.AuthorizationServerConfig
+import wag.server.policy.PermissionRule
+import wag.server.registration.{KeySource, WipRegistration, WipRegistrations}
+import wag.zio.provider.WorkloadIdentityProvider
+import wag.zio.server.policy.ClaimMappingPolicy
+import wag.zio.server.registration.WipKeyResolver
+import wag.zio.server.token.{JwtAccessTokenIssuer, TokenEndpoint}
+
+// Platform side: the Workload Identity Provider
+val wipKey = ECKeyGenerator(Curve.P_256).keyID("key-2026-10").generate()
+val wip = WorkloadIdentityProvider(IssuerId("https://acme.agents.platform.example"), wipKey)
+
+// Authorization server side
+val config = AuthorizationServerConfig(
+  issuer = IssuerId("https://as.saas.example"),
+  tokenEndpoint = HttpsUrl("https://as.saas.example/token")
+)
+// Trust the WIP once. In production use KeySource.IssuerMetadata with WipKeyResolver.http.
+val acme = WipRegistration(RegistrationId("acme"), wip.issuer, KeySource.Jwks(wip.publicJwks))
+// Agents whose `roles` claim holds "databases-team" may read tickets.
+val rules = Map(
+  acme.id -> List(
+    PermissionRule(
+      PolicyClaimName("roles"),
+      "databases-team",
+      ResourceUri("https://api.saas.example/"),
+      Set(Scope("tickets:read"))
+    )
+  )
+)
+val asKey = ECKeyGenerator(Curve.P_256).keyID("as-1").generate()
+
+val authorizationServer = ZLayer.make[TokenEndpoint](
+  TokenEndpoint.inMemory,
+  WipKeyResolver.static,
+  ClaimMappingPolicy.layer(rules),
+  JwtAccessTokenIssuer.layer(asKey),
+  ZLayer.succeed(config),
+  ZLayer.succeed(WipRegistrations.unsafe(acme))
+)
+
+val program =
+  for {
+    // An agent the AS has never heard of asks its WIP for a WAG ...
+    wag <- wip.issueWag(
+      AgentId("agent/7f3d9as3"),
+      audience = config.issuer,
+      claims = Map(ClaimName("roles") -> List("databases-team"))
+    )
+    // ... and trades it for an access token, with no client registration.
+    token <- ZIO.serviceWithZIO[TokenEndpoint](
+      _.handle(Map("grant_type" -> List(Wag.GrantType), "assertion" -> List(wag.value)))
+    )
+  } yield token
+
+program.provide(authorizationServer)
+```
+
+To serve it over HTTP and fetch the WIP's keys from its metadata:
+
+```scala
+Server
+  .serve(AuthorizationServerRoutes(AuthorizationServerMetadata.from(config)))
+  .provide(
+    Server.default, // configure TLS here, or in a proxy in front of it
+    TokenEndpoint.inMemory,
+    WipKeyResolver.http,
+    ZLayer.succeed(WipKeyFetchSettings.Default),
+    Client.default,
+    ClaimMappingPolicy.layer(rules),
+    JwtAccessTokenIssuer.layer(asKey),
+    ZLayer.succeed(config),
+    ZLayer.succeed(registrations)
+  )
+```
+
+With more than one node, use `TokenEndpoint.layer` and `WagValidator.layer` with your own `ReplayGuard`
+and `AgentDirectory` layers instead of `TokenEndpoint.inMemory`.
+
 ## Layout
 
-Packages follow the roles and sections of the draft. Dependencies only point downwards in this
-list, so there are no cycles.
+Packages follow the roles and sections of the draft. `cats` and `zio` depend on `core`, and never on
+each other.
 
 ```text
-src/main/scala/wag/
+modules/core/src/main/scala/wag/
 ├── Wag.scala                          identifiers fixed by the draft (typ, grant type, URIs)
 ├── ScopeExamples.scala                example scopes, ours and real providers' (not in the draft)
 ├── model/                             types both sides share
@@ -137,37 +239,62 @@ src/main/scala/wag/
 │   ├── UriChecks.scala                the URI rules, run on literals while compiling
 │   └── DifferentiatingClaim.scala     claim + value that tell WIPs on one issuer apart
 ├── provider/                          the Platform side (section 5.1)
-│   └── WorkloadIdentityProvider.scala issues and signs WAGs, publishes keys and metadata
+│   ├── WagSigner.scala                builds and signs WAGs
+│   └── WagIssuanceError.scala         why a WAG could not be issued
 └── server/                            the authorization server side
     ├── AuthorizationServerConfig.scala
     ├── registration/                  section 6.1: trusting a WIP
     │   ├── WipRegistration.scala      a WIP registration and its KeySource
     │   ├── WipRegistrations.scala     the trusted set; at most one match per assertion
-    │   └── WipKeyResolver.scala       static keys, JWK Set URLs, RFC 8414 / OIDC metadata
+    │   ├── WipKeyFetchSettings.scala  cache times, timeout and size limit
+    │   ├── WipKeyDocuments.scala      RFC 8414 / OIDC metadata and JWK Sets
+    │   ├── WipKeyCache.scala          when to fetch, and when to use older keys
+    │   └── KeyFetchLog.scala          what is logged about it
     ├── agent/                         sections 4 and 6.1: identifying agents
     │   ├── AgentKey.scala             (registration, sub), never sub alone
-    │   └── AgentDirectory.scala       accepted on first assertion, optional cap
+    │   ├── AgentRecord.scala          what the AS knows about an agent
+    │   └── KnownAgents.scala          accepted on first assertion, optional cap
     ├── validation/                    sections 5.1 and 6.1: checking a WAG
-    │   ├── WagValidator.scala         typ, iss, signature, aud, exp, iat, jti, scope
+    │   ├── WagChecks.scala            typ, iss, signature, aud, exp, iat, jti, scope
     │   ├── WagClaims.scala            the checked claims and ValidatedWag
     │   ├── WagError.scala             why a WAG was rejected
-    │   └── ReplayGuard.scala          single use by jti
+    │   └── UsedJwtIds.scala           which jti values were used
     ├── policy/                        section 6.2: what an agent may get
-    │   ├── AuthorizationPolicy.scala  the policy interface, GrantedAccess, PolicyDenial
-    │   └── ClaimMappingPolicy.scala   claims such as roles mapped to scopes per resource
+    │   ├── PolicyDecision.scala       GrantedAccess and PolicyDenial
+    │   └── PermissionRule.scala       claims such as roles mapped to scopes per resource
     ├── token/                         sections 5 and 7: the token endpoint
     │   ├── TokenRequest.scala         the jwt-bearer request: assertion, resource, scope
-    │   ├── TokenEndpoint.scala        handles a TokenRequest, returns a TokenResponse
-    │   ├── AccessTokenIssuer.scala    signed JWT access tokens, capped at the WAG's exp
+    │   ├── TokenRequestRules.scala    required resource, narrowed scope
+    │   ├── TokenResponse.scala
+    │   ├── AccessToken.scala          hides its value when printed
+    │   ├── AccessTokenSigner.scala    signed JWT access tokens, capped at the WAG's exp
     │   └── OAuthError.scala           RFC 6749 errors that say who must act
     ├── metadata/                      section 8
     │   └── AuthorizationServerMetadata.scala
     └── http/
-        ├── AuthorizationServerRoutes.scala   http4s: POST /token, AS metadata
-        └── JsoniterEntityCodec.scala  JSON bodies with jsoniter-scala
+        └── TokenEndpointBodies.scala  the JSON and headers of token responses
 ```
 
-The tests mirror this layout under `src/test/scala/wag/`, with shared fixtures in `testkit/`.
+`modules/cats/src/main/scala/wag/` and `modules/zio/src/main/scala/wag/zio/` have the same files,
+except for the last two:
+
+```text
+├── provider/WorkloadIdentityProvider.scala    issues WAGs, publishes keys and metadata
+└── server/
+    ├── registration/WipKeyResolver.scala      static keys, or fetched over HTTPS and cached
+    ├── agent/AgentDirectory.scala             interface and in-memory store
+    ├── validation/ReplayGuard.scala           interface and in-memory store
+    ├── validation/WagValidator.scala          runs WagChecks with keys and stores
+    ├── policy/AuthorizationPolicy.scala       the policy interface
+    ├── policy/ClaimMappingPolicy.scala        a policy made of PermissionRules
+    ├── token/AccessTokenIssuer.scala          interface, and signed JWTs
+    ├── token/TokenEndpoint.scala              handles a TokenRequest, returns a TokenResponse
+    ├── http/AuthorizationServerRoutes.scala   POST /token, AS metadata
+    ├── http/JsoniterEntityCodec.scala         cats only: http4s bodies with jsoniter-scala
+    └── http/FormBody.scala                    zio only: form decoding that keeps repeated values
+```
+
+The tests mirror this layout under each module's `src/test/scala/`, with shared fixtures in `testkit/`.
 
 ## How the draft maps to the code
 
@@ -211,11 +338,13 @@ The draft leaves these to the implementation. Each one is configurable or replac
   algorithm or a shared-secret one such as HS256 fails when the config is built.
 - **Logging:** `WipKeyResolver.http` logs failed key fetches (ERROR when no keys are left to use,
   WARN when recent ones still are), weak keys it drops (WARN) and recovery (INFO), with the
-  registration and issuer in the log context. It uses the log4cats API and needs a
+  registration and issuer in the log context. The cats module uses the log4cats API and needs a
   `LoggerFactory` in scope; with SLF4J, add `log4cats-slf4j` and
-  `given LoggerFactory[IO] = Slf4jFactory.create[IO]`.
+  `given LoggerFactory[IO] = Slf4jFactory.create[IO]`. The ZIO module uses ZIO's own logging, with the
+  registration and issuer as annotations.
 - **Token requests:** must be `application/x-www-form-urlencoded`, and a body over 64 KiB is refused
-  with 413 before it is read in full (`maxBodyBytes` of `AuthorizationServerRoutes`). Serve the
+  with 413 (`maxBodyBytes` of `AuthorizationServerRoutes`), before it is read in full if the server
+  streams request bodies: http4s does, and zio-http does with `enableRequestStreaming`. Serve the
   routes over TLS: the request and response carry bearer credentials.
 - **`error_description`:** characters RFC 6749 doesn't allow there (anything outside printable
   ASCII, and `"` and `\`) are written as `?`, since a description can quote the assertion.
