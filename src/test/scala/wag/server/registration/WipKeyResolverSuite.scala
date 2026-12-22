@@ -47,7 +47,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
       .flatMap(r => endpoint(registrations = WipRegistrations.unsafe(metadataRegistration), keys = r))
 
   test("metadata URLs follow RFC 8414 section 3 and OIDC Discovery") {
-    val withPath = IssuerId.applyUnsafe("https://platform.example/tenants/acme")
+    val withPath = IssuerId("https://platform.example/tenants/acme")
     assertEquals(
       WipKeyResolver.rfc8414MetadataUrl(withPath).value: String,
       "https://platform.example/.well-known/oauth-authorization-server/tenants/acme"
@@ -61,7 +61,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
       s"${withPath.value}/.well-known/openid-configuration"
     )
     // The URLs are built with `assume`, so check that they really pass the constraint.
-    List(withPath, wipIssuer, IssuerId.applyUnsafe("https://platform.example:8443/")).foreach { issuer =>
+    List(withPath, wipIssuer, IssuerId("https://platform.example:8443/")).foreach { issuer =>
       assert(HttpsUrl.either(WipKeyResolver.rfc8414MetadataUrl(issuer).value).isRight)
       assert(HttpsUrl.either(WipKeyResolver.oidcMetadataUrl(issuer).value).isRight)
     }
@@ -116,10 +116,10 @@ class WipKeyResolverSuite extends CatsEffectSuite {
 
   test("a weak RSA key in a fetched set is ignored, and the other keys still work") {
     for {
-      keys  <- Ref.of[IO, JWKSet](new JWKSet(List(rsaKey("weak", 1024), wipKey.toPublicJWK).asJava))
+      keys  <- Ref.of[IO, JWKSet](JWKSet(List(rsaKey("weak", 1024), wipKey.toPublicJWK).asJava))
       mixed <- endpointWith(platform(keys))
       ok    <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => mixed.handle(form(w)))
-      _     <- keys.set(new JWKSet(rsaKey("weak", 1024)))
+      _     <- keys.set(JWKSet(rsaKey("weak", 1024)))
       none  <- endpointWith(platform(keys))
       res   <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => none.handle(form(w)))
     } yield {
@@ -137,7 +137,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     } yield assert(res.left.exists(_.contains("too large")))
   }
 
-  private val jwksUrl         = HttpsUrl.applyUnsafe(s"${wipIssuer.value}/jwks")
+  private val jwksUrl         = HttpsUrl("https://acme.agents.platform.example/jwks")
   private val urlRegistration = acmeRegistration.copy(keySource = KeySource.JwksUrl(jwksUrl))
 
   /** A JWK Set URL that counts its requests, and answers with `status` (the keys when it is 200). */
@@ -270,7 +270,7 @@ class WipKeyResolverSuite extends CatsEffectSuite {
 
   test("weak keys dropped from a fetched set are logged as a warning") {
     val logs = TestingLoggerFactory.atomic[IO]()
-    val set  = new JWKSet(List(rsaKey("weak", 1024), wipKey.toPublicJWK).asJava)
+    val set  = JWKSet(List(rsaKey("weak", 1024), wipKey.toPublicJWK).asJava)
     for {
       status <- Ref.of[IO, Int](200)
       count  <- Ref.of[IO, Int](0)

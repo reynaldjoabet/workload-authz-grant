@@ -19,11 +19,7 @@ final case class TokenRequest(
     assertion: Assertion,
     resource: Option[ResourceUri] = None,
     scope: Option[Set[Scope]] = None
-) derives CanEqual {
-
-  /** The assertion is a bearer credential, so it is kept out of logs. */
-  override def toString: String = s"TokenRequest([redacted], $resource, $scope)"
-}
+) derives CanEqual
 
 object TokenRequest {
 

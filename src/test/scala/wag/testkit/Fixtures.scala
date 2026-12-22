@@ -25,13 +25,11 @@ import wag.server.token.*
 /** The draft's running example: an Acme agent platform and a SaaS ticket tracker. */
 object Fixtures {
 
-  // Literals of constraints iron can check while compiling are refined at compile time; the
-  // URL constraints run java.net.URI, so those are refined at run time.
-  val asIssuer: IssuerId                = IssuerId.applyUnsafe("https://as.saas.example")
-  val tokenEndpointUrl: HttpsUrl        = HttpsUrl.applyUnsafe("https://as.saas.example/token")
-  val wipIssuer: IssuerId               = IssuerId.applyUnsafe("https://acme.agents.platform.example")
-  val apiUrl                            = "https://api.saas.example/"
-  val api: ResourceUri                  = ResourceUri.applyUnsafe(apiUrl)
+  val asIssuer: IssuerId                = IssuerId("https://as.saas.example")
+  val tokenEndpointUrl: HttpsUrl        = HttpsUrl("https://as.saas.example/token")
+  val wipIssuer: IssuerId               = IssuerId("https://acme.agents.platform.example")
+  val api: ResourceUri                  = ResourceUri("https://api.saas.example/")
+  val apiUrl: String                    = api
   val agentId: AgentId                  = AgentId("agent/7f3d9as3")
   val acme: RegistrationId              = RegistrationId("acme")
   val config: AuthorizationServerConfig = AuthorizationServerConfig(asIssuer, tokenEndpointUrl)
@@ -43,16 +41,19 @@ object Fixtures {
   inline def scopes(inline a: String): Set[Scope]                   = Set(Scope(a))
   inline def scopes(inline a: String, inline b: String): Set[Scope] = Set(Scope(a), Scope(b))
 
-  def ecKey(kid: String): ECKey = new ECKeyGenerator(Curve.P_256).keyID(kid).generate()
+  /** For values that are not literals. */
+  def valid[A](result: Either[String, A]): A = result.fold(e => fail(e), identity)
 
-  def jwks(key: JWK): VerificationKeys = VerificationKeys.applyUnsafe(new JWKSet(key.toPublicJWK))
+  def ecKey(kid: String): ECKey = ECKeyGenerator(Curve.P_256).keyID(kid).generate()
+
+  def jwks(key: JWK): VerificationKeys = valid(VerificationKeys.either(JWKSet(key.toPublicJWK)))
 
   /** Any size, including ones the JWT library's own generator refuses. */
   def rsaKey(kid: String, bits: Int): RSAKey = {
     val gen = KeyPairGenerator.getInstance("RSA")
     gen.initialize(bits)
     gen.generateKeyPair().getPublic match {
-      case k: RSAPublicKey => new RSAKey.Builder(k).keyID(kid).build()
+      case k: RSAPublicKey => RSAKey.Builder(k).keyID(kid).build()
       case other           => fail(s"not an RSA key: $other")
     }
   }
@@ -70,7 +71,7 @@ object Fixtures {
       differentiatingClaim: Option[DifferentiatingClaim] = None,
       key: ECKey = wipKey
   ): WorkloadIdentityProvider[IO] =
-    new WorkloadIdentityProvider[IO](wipIssuer, key, differentiatingClaim = differentiatingClaim)
+    WorkloadIdentityProvider[IO](wipIssuer, key, differentiatingClaim = differentiatingClaim)
 
   def endpoint(
       cfg: AuthorizationServerConfig = config,
@@ -82,16 +83,20 @@ object Fixtures {
       cfg,
       registrations,
       keys,
-      new ClaimMappingPolicy[IO](policyRules),
-      new JwtAccessTokenIssuer[IO](cfg, asKey)
+      ClaimMappingPolicy[IO](policyRules),
+      JwtAccessTokenIssuer[IO](cfg, asKey)
     )
+
+  def form(assertion: Assertion, extra: (String, String)*): Map[String, List[String]] =
+    form(assertion.value, extra*)
 
   def form(assertion: String, extra: (String, String)*): Map[String, List[String]] =
     (List("grant_type" -> Wag.GrantType, "assertion" -> assertion) ++ extra).groupMap(_._1)(_._2)
 
   /** A valid WAG's claims, to tweak in negative tests. */
   def claims(now: Instant = Instant.now()): JWTClaimsSet.Builder =
-    new JWTClaimsSet.Builder()
+    JWTClaimsSet
+      .Builder()
       .issuer(wipIssuer.value)
       .subject(agentId.value)
       .audience(asIssuer.value)
@@ -107,10 +112,10 @@ object Fixtures {
       typ: Option[String] = Some(Wag.JwtType),
       header: JWSHeader.Builder => JWSHeader.Builder = identity
   ): String = {
-    val base  = new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.getKeyID)
-    val typed = typ.fold(base)(t => base.`type`(new JOSEObjectType(t)))
-    val jwt   = new SignedJWT(header(typed).build(), claimSet)
-    jwt.sign(new ECDSASigner(key))
+    val base  = JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.getKeyID)
+    val typed = typ.fold(base)(t => base.`type`(JOSEObjectType(t)))
+    val jwt   = SignedJWT(header(typed).build(), claimSet)
+    jwt.sign(ECDSASigner(key))
     jwt.serialize()
   }
 

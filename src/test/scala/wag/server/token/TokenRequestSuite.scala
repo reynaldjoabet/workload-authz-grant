@@ -10,11 +10,14 @@ class TokenRequestSuite extends FunSuite {
   test("a form becomes a typed request, and client_id is ignored") {
     val parsed =
       TokenRequest.fromForm(form("a.b.c", "resource" -> apiUrl, "scope" -> "tickets:read", "client_id" -> "x"))
-    assert(parsed == Right(TokenRequest(Assertion("a.b.c"), Some(api), Some(scopes("tickets:read")))), parsed.toString)
+    assert(
+      parsed == Right(TokenRequest(valid(Assertion.either("a.b.c")), Some(api), Some(scopes("tickets:read")))),
+      parsed.toString
+    )
   }
 
   test("resource and scope are optional") {
-    assert(TokenRequest.fromForm(form("a.b.c")) == Right(TokenRequest(Assertion("a.b.c"))))
+    assert(TokenRequest.fromForm(form("a.b.c")) == Right(TokenRequest(valid(Assertion.either("a.b.c")))))
   }
 
   test("an empty scope parameter counts as omitted, a blank one is malformed") {
@@ -46,6 +49,6 @@ class TokenRequestSuite extends FunSuite {
   }
 
   test("the assertion is not printed") {
-    assert(!TokenRequest(Assertion("secret.wag.value")).toString.contains("secret"))
+    assert(!TokenRequest(valid(Assertion.either("secret.wag.value"))).toString.contains("secret"))
   }
 }

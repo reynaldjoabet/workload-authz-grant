@@ -15,9 +15,22 @@ import wag.server.AuthorizationServerConfig
 import wag.server.policy.GrantedAccess
 import wag.server.validation.ValidatedWag
 
-/** An access token. A bearer credential, so `toString` hides it; [[value]] is the token itself. */
-final case class AccessToken(value: String) derives CanEqual {
-  override def toString: String = "[redacted]"
+/** An access token; [[value]] is the token itself. A bearer credential, so it is a small final class that hides its
+  * value, for the reasons given on [[wag.model.Assertion]].
+  */
+final class AccessToken(val value: String) {
+  override def toString: String = "AccessToken([redacted])"
+
+  override def equals(other: Any): Boolean = other match {
+    case that: AccessToken => ConstantTime.same(value, that.value)
+    case _                 => false
+  }
+
+  override def hashCode: Int = value.hashCode
+}
+
+object AccessToken {
+  given CanEqual[AccessToken, AccessToken] = CanEqual.derived
 }
 
 final case class IssuedToken(value: AccessToken, expiresInSeconds: Long, scope: Set[Scope])
@@ -36,15 +49,16 @@ trait AccessTokenIssuer[F[_]] {
 final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, signingKey: ECKey)
     extends AccessTokenIssuer[F] {
 
-  private val signer = new ECDSASigner(signingKey)
+  private val signer = ECDSASigner(signingKey)
   private val header =
-    new JWSHeader.Builder(ECDSA.resolveAlgorithm(signingKey.getCurve))
+    JWSHeader
+      .Builder(ECDSA.resolveAlgorithm(signingKey.getCurve))
       .`type`(JOSEObjectType.JWT)
       .keyID(signingKey.getKeyID)
       .build()
 
   /** For resource servers that verify the tokens. */
-  def publicJwks: JWKSet = new JWKSet(signingKey.toPublicJWK)
+  def publicJwks: JWKSet = JWKSet(signingKey.toPublicJWK)
 
   def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedToken] =
     Clock[F].realTimeInstant.flatMap { now =>
@@ -52,7 +66,8 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
       val capped = if (wag.claims.expiresAt.isBefore(byTtl)) wag.claims.expiresAt else byTtl
       val exp    = if (capped.isAfter(now)) capped else now.plusSeconds(1)
       Sync[F].delay {
-        val builder = new JWTClaimsSet.Builder()
+        val builder = JWTClaimsSet
+          .Builder()
           .issuer(config.issuer)
           .subject(wag.agent.toString)
           .claim("wip_iss", wag.claims.issuer)
@@ -62,7 +77,7 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
           .jwtID(UUID.randomUUID().toString)
           .claim("scope", Scope.render(access.scope))
         val claims = access.resource.fold(builder)(r => builder.audience(r)).build()
-        val jwt    = new SignedJWT(header, claims)
+        val jwt    = SignedJWT(header, claims)
         jwt.sign(signer)
         IssuedToken(AccessToken(jwt.serialize()), secondsBetween(now, exp), access.scope)
       }

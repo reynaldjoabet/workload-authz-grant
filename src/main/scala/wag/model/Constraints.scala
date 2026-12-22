@@ -2,16 +2,14 @@ package wag.model
 
 import com.nimbusds.jose.JWSAlgorithm
 import io.github.iltotore.iron.*
-import java.net.URI
 import scala.concurrent.duration.{Duration, FiniteDuration}
-import scala.util.Try
 
 /** An https URL with a host and no fragment. */
 final class HttpsUrlConstraint
 
 object HttpsUrlConstraint {
-  given Constraint[String, HttpsUrlConstraint] with {
-    override inline def test(inline value: String): Boolean = UriChecks.https(value, allowQuery = true)
+  given Constraint[String, HttpsUrlConstraint] {
+    override inline def test(inline value: String): Boolean = UriChecks.https(value)
     override inline def message: String                     = "Should be an https URL with a host and no fragment"
   }
 }
@@ -20,8 +18,8 @@ object HttpsUrlConstraint {
 final class IssuerUrlConstraint
 
 object IssuerUrlConstraint {
-  given Constraint[String, IssuerUrlConstraint] with {
-    override inline def test(inline value: String): Boolean = UriChecks.https(value, allowQuery = false)
+  given Constraint[String, IssuerUrlConstraint] {
+    override inline def test(inline value: String): Boolean = UriChecks.httpsWithoutQuery(value)
     override inline def message: String = "Should be an https URL with a host and no query or fragment"
   }
 }
@@ -30,8 +28,8 @@ object IssuerUrlConstraint {
 final class ResourceUriConstraint
 
 object ResourceUriConstraint {
-  given Constraint[String, ResourceUriConstraint] with {
-    override inline def test(inline value: String): Boolean = UriChecks.absoluteWithoutFragment(value)
+  given Constraint[String, ResourceUriConstraint] {
+    override inline def test(inline value: String): Boolean = UriChecks.absolute(value)
     override inline def message: String                     = "Should be an absolute URI without a fragment"
   }
 }
@@ -40,7 +38,7 @@ object ResourceUriConstraint {
 final class PositiveDurationConstraint
 
 object PositiveDurationConstraint {
-  given Constraint[FiniteDuration, PositiveDurationConstraint] with {
+  given Constraint[FiniteDuration, PositiveDurationConstraint] {
     override inline def test(inline value: FiniteDuration): Boolean = value > Duration.Zero
     override inline def message: String                             = "Should be longer than zero"
   }
@@ -50,7 +48,7 @@ object PositiveDurationConstraint {
 final class NonNegativeDurationConstraint
 
 object NonNegativeDurationConstraint {
-  given Constraint[FiniteDuration, NonNegativeDurationConstraint] with {
+  given Constraint[FiniteDuration, NonNegativeDurationConstraint] {
     override inline def test(inline value: FiniteDuration): Boolean = value >= Duration.Zero
     override inline def message: String                             = "Should not be negative"
   }
@@ -60,22 +58,9 @@ object NonNegativeDurationConstraint {
 final class AsymmetricAlgorithmsConstraint
 
 object AsymmetricAlgorithmsConstraint {
-  given Constraint[Set[JWSAlgorithm], AsymmetricAlgorithmsConstraint] with {
+  given Constraint[Set[JWSAlgorithm], AsymmetricAlgorithmsConstraint] {
     override inline def test(inline value: Set[JWSAlgorithm]): Boolean =
       value.nonEmpty && value.subsetOf(AllowedAlgorithms.Asymmetric)
     override inline def message: String = "Should name at least one algorithm, and only RS, PS or ES ones"
   }
-}
-
-private[wag] object UriChecks {
-  def https(value: String, allowQuery: Boolean): Boolean =
-    Try(new URI(value)).toOption.exists { u =>
-      "https".equals(u.getScheme) &&
-      u.getHost != null && u.getHost.nonEmpty &&
-      u.getRawFragment == null &&
-      (allowQuery || u.getRawQuery == null)
-    }
-
-  def absoluteWithoutFragment(value: String): Boolean =
-    Try(new URI(value)).toOption.exists(u => u.isAbsolute && u.getRawFragment == null)
 }

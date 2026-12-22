@@ -49,9 +49,11 @@ final class WagValidator[F[_]: Sync](
   }
 
   private def parse(assertion: Assertion): Either[WagError, SignedJWT] =
-    if (assertion.length > config.maxAssertionBytes) Left(WagError.Malformed("assertion too large"))
+    if (assertion.value.length > config.maxAssertionBytes) Left(WagError.Malformed("assertion too large"))
     else
-      Try(SignedJWT.parse(assertion)).toEither.leftMap(e => WagError.Malformed(s"not a signed JWT: ${e.getMessage}"))
+      Try(SignedJWT.parse(assertion.value)).toEither.leftMap(e =>
+        WagError.Malformed(s"not a signed JWT: ${e.getMessage}")
+      )
 
   private def claimsOf(jwt: SignedJWT): Either[WagError, JWTClaimsSet] =
     Try(jwt.getJWTClaimsSet).toEither.leftMap(e => WagError.Malformed(s"bad claims set: ${e.getMessage}"))
@@ -113,13 +115,13 @@ final class WagValidator[F[_]: Sync](
   private def candidateKeys(header: JWSHeader, set: VerificationKeys): List[JWK] =
     Option(JWKMatcher.forJWSHeader(header)) match {
       case None          => Nil
-      case Some(matcher) => new JWKSelector(matcher).select(set).asScala.toList
+      case Some(matcher) => JWKSelector(matcher).select(set).asScala.toList
     }
 
   private def verifier(key: JWK): Option[JWSVerifier] =
     key match {
-      case k: ECKey  => Try(new ECDSAVerifier(k.toPublicJWK)).toOption
-      case k: RSAKey => Try(new RSASSAVerifier(k.toPublicJWK)).toOption
+      case k: ECKey  => Try(ECDSAVerifier(k.toPublicJWK)).toOption
+      case k: RSAKey => Try(RSASSAVerifier(k.toPublicJWK)).toOption
       case _         => None
     }
 

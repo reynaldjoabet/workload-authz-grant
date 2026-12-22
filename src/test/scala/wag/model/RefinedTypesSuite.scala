@@ -49,8 +49,17 @@ class RefinedTypesSuite extends FunSuite {
     assert(compileErrors("Scope(\"two words\")").nonEmpty)
   }
 
+  test("URL literals are checked at compile time, by the same rule as at run time") {
+    assertEquals(HttpsUrl("https://x.example/jwks?v=1").value: String, "https://x.example/jwks?v=1")
+    assert(compileErrors("HttpsUrl(\"http://x.example/jwks\")").contains("Should be an https URL"))
+    assert(compileErrors("HttpsUrl(\"https://x.example/#f\")").contains("Should be an https URL"))
+    assert(compileErrors("IssuerId(\"https://x.example?q=1\")").contains("no query or fragment"))
+    assert(compileErrors("ResourceUri(\"relative/path\")").contains("Should be an absolute URI"))
+    assert(compileErrors("val s = \"https://x.example\".trim; HttpsUrl(s)").nonEmpty)
+  }
+
   // The examples in docs/refined-types.md. The library itself only uses RefinedSubtype.
-  private val issuer: IssuerId = IssuerId.applyUnsafe("https://as.saas.example")
+  private val issuer: IssuerId = IssuerId("https://as.saas.example")
   private val agent: AgentId   = AgentId("agent/7f3d9as3")
   private val user: UserId     = UserId("user-1")
 
@@ -73,8 +82,8 @@ class RefinedTypesSuite extends FunSuite {
     assert(compileErrors("val u: UserId = text").nonEmpty)
     assert(compileErrors("val i: IssuerId = agent").nonEmpty)
     assert(compileErrors("val u: HttpsUrl = issuer").nonEmpty)
-    assert(compileErrors("val a: Assertion = text").nonEmpty)
-    assert(compileErrors("val a: Assertion = issuer").nonEmpty)
+    assert(compileErrors("val r: ResourceUri = text").nonEmpty)
+    assert(compileErrors("val r: ResourceUri = issuer").nonEmpty)
   }
 
   test("a refined number can be used as an Int, and arithmetic gives a plain Int") {
@@ -90,7 +99,7 @@ class RefinedTypesSuite extends FunSuite {
 
   test("a typed function around a library call refuses the wrong refined type") {
     def wagClaims(issuer: IssuerId, agent: AgentId, audience: IssuerId): JWTClaimsSet =
-      new JWTClaimsSet.Builder().issuer(issuer).subject(agent).audience(audience).build()
+      JWTClaimsSet.Builder().issuer(issuer).subject(agent).audience(audience).build()
 
     val claims = wagClaims(issuer = issuer, agent = agent, audience = issuer)
     assertEquals(claims.getSubject, "agent/7f3d9as3")
@@ -101,7 +110,7 @@ class RefinedTypesSuite extends FunSuite {
     extension (b: JWTClaimsSet.Builder) {
       def withAgent(agent: AgentId): JWTClaimsSet.Builder = b.subject(agent)
     }
-    val builder = new JWTClaimsSet.Builder()
+    val builder = JWTClaimsSet.Builder()
     assertEquals(builder.withAgent(agent).build().getSubject, "agent/7f3d9as3")
     assert(compileErrors("builder.withAgent(issuer)").nonEmpty)
     assert(compileErrors("builder.subject(issuer)").isEmpty)

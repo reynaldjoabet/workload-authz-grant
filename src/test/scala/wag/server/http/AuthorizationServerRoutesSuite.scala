@@ -33,7 +33,9 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
     for {
       routes    <- app
       assertion <- wip().issueWag(agentId, asIssuer, claims = roles)
-      resp <- routes.run(post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> assertion, "resource" -> apiUrl)))
+      resp      <- routes.run(
+        post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> assertion.value, "resource" -> apiUrl))
+      )
       body <- json(resp)
     } yield {
       assertEquals(resp.status.code, 200)
@@ -128,7 +130,7 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
   test("503 temporarily_unavailable says when to retry, rounded up to whole seconds; other errors do not") {
     // A JWK Set URL that the static resolver cannot fetch: the keys are unavailable.
     val unreachable =
-      acmeRegistration.copy(keySource = KeySource.JwksUrl(HttpsUrl.applyUnsafe(s"${wipIssuer.value}/jwks")))
+      acmeRegistration.copy(keySource = KeySource.JwksUrl(HttpsUrl("https://acme.agents.platform.example/jwks")))
     def routes(retryAfter: PositiveDuration) =
       endpoint(
         cfg = config.copy(retryAfter = retryAfter),
@@ -138,7 +140,7 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
     def retryAfterOf(resp: Response[IO]) = resp.headers.get(CIString("Retry-After")).map(_.head.value)
     for {
       wag <- wip().issueWag(agentId, asIssuer, claims = roles)
-      request = post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> wag))
+      request = post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> wag.value))
       default <- config.retryAfter.pipe(routes).flatMap(_.run(request))
       body    <- json(default)
       rounded <- routes(PositiveDuration(1500, MILLISECONDS)).flatMap(_.run(request))

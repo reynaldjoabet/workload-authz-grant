@@ -24,13 +24,13 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
         roles
       )
       .map { s =>
-        val jwt = SignedJWT.parse(s)
+        val jwt = SignedJWT.parse(s.value)
         val h   = jwt.getHeader
         val c   = jwt.getJWTClaimsSet
         assertEquals(h.getType.getType, Wag.JwtType)
         assertEquals(h.getAlgorithm.getName, "ES256")
         assertEquals(h.getKeyID, "key-2026-10")
-        assert(jwt.verify(new ECDSAVerifier(wipKey.toPublicJWK)))
+        assert(jwt.verify(ECDSAVerifier(wipKey.toPublicJWK)))
         assertEquals(c.getIssuer, wipIssuer.value)
         assertEquals(c.getSubject, agentId.value)
         assertEquals(c.getAudience.asScala.toList, List(asIssuer.value))
@@ -47,7 +47,10 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
     for {
       a <- wip().issueWag(agentId, asIssuer)
       b <- wip().issueWag(agentId, asIssuer)
-    } yield assertNotEquals(SignedJWT.parse(a).getJWTClaimsSet.getJWTID, SignedJWT.parse(b).getJWTClaimsSet.getJWTID)
+    } yield assertNotEquals(
+      SignedJWT.parse(a.value).getJWTClaimsSet.getJWTID,
+      SignedJWT.parse(b.value).getJWTClaimsSet.getJWTID
+    )
   }
 
   test("nickname is kept to 64 characters by its type") {
@@ -55,7 +58,7 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
       compileErrors("Nickname(\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\")").nonEmpty
     ) // 65
     wip().issueWag(agentId, asIssuer, nickname = Some(Nickname.truncate("x" * 100))).map { s =>
-      assertEquals(SignedJWT.parse(s).getJWTClaimsSet.getStringClaim("nickname").length, 64)
+      assertEquals(SignedJWT.parse(s.value).getJWTClaimsSet.getStringClaim("nickname").length, 64)
     }
   }
 
@@ -68,7 +71,7 @@ class WorkloadIdentityProviderSuite extends CatsEffectSuite {
   private def issueUntil(notAfter: Instant): IO[Instant] =
     wip()
       .issueWag(agentId, asIssuer, notAfter = Some(notAfter))
-      .map(s => SignedJWT.parse(s).getJWTClaimsSet.getExpirationTime.toInstant)
+      .map(s => SignedJWT.parse(s.value).getJWTClaimsSet.getExpirationTime.toInstant)
 
   test("notAfter shortens a WAG that would outlive it") {
     for {

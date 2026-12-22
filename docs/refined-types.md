@@ -2,7 +2,8 @@
 
 Most values in this library are text: issuer ids, agent ids, scopes, URLs. Each kind has its own type,
 built with [iron][iron], so the compiler can tell them apart. Iron offers two ways to define one.
-**This library uses `RefinedSubtype` for all of them.** This page explains the difference and why.
+**This library uses `RefinedSubtype` for all of its refined types.** This page explains the difference
+and why. Credentials are the exception: they are [classes that hide their value](#neither-one-hides-a-secret).
 
 They are defined in [RefinedTypes.scala](../src/main/scala/wag/model/RefinedTypes.scala). The examples
 marked "error" are checked in
@@ -32,7 +33,7 @@ object UserId   extends RefinedType[String, Not[Blank]]             // is not a 
 These examples use:
 
 ```scala
-val issuer: IssuerId = IssuerId.applyUnsafe("https://as.saas.example")
+val issuer: IssuerId = IssuerId("https://as.saas.example")
 val agent: AgentId   = AgentId("agent/7f3d9as3") // also a RefinedSubtype
 val user: UserId     = UserId("user-1")
 val text: String     = "https://as.saas.example"
@@ -96,8 +97,20 @@ checked again, with `ByteLimit.either(limit + 1)`.
 
 ### Values iron can't check while compiling
 
-Iron checks a value while compiling only when it is a plain literal, such as `16384` or `"acme"`.
-`30.seconds` is a method call, so `PositiveDuration(30.seconds)` does not compile. The duration types
+Iron checks a value while compiling only when it is a plain literal, such as `16384` or `"acme"`, and
+the rule is one it can work out.
+
+**URLs.** The rule of `HttpsUrl`, `IssuerId` and `ResourceUri` runs `java.net.URI`, which iron can't do
+while compiling. The macros in [UriChecks.scala](../src/main/scala/wag/model/UriChecks.scala) do it
+instead, so a URL literal is checked like any other:
+
+```scala
+HttpsUrl("https://as.saas.example/token")      // fine
+HttpsUrl("http://as.saas.example/token")       // error: Should be an https URL with a host and no fragment
+HttpsUrl.either(urlFromConfig)                 // the same rule, at run time
+```
+
+**Durations.** `30.seconds` is a method call, so `PositiveDuration(30.seconds)` does not compile. The duration types
 take the length and the unit apart instead, so the length is a literal iron can check:
 
 ```scala
@@ -116,12 +129,11 @@ AllowedAlgorithms.either(Set(JWSAlgorithm.HS256)) // Left: HS256 shares a secret
 ```
 
 `AuthorizationServerConfig` and `WipKeyResolver.http` take these types, so a bad setting fails when
-the server starts, not on a token request. The same goes for `HttpsUrl` and `IssuerId`, whose check
-runs `java.net.URI`.
+the server starts, not on a token request.
 
 ## Why two subtypes of `String` can't be swapped
 
-`IssuerId` and `Assertion` are both subtypes of `String`, yet neither can be used as the other. Sharing
+`IssuerId` and `ResourceUri` are both subtypes of `String`, yet neither can be used as the other. Sharing
 a parent doesn't make two types the same: cats and dogs are both animals, but a cat isn't a dog.
 
 ```text
@@ -131,17 +143,17 @@ a parent doesn't make two types the same: cats and dogs are both animals, but a 
         ▲                     ▲
         │                     │
 ┌───────┴──────┐      ┌───────┴──────┐
-│   IssuerId   │      │  Assertion   │
+│   IssuerId   │      │ ResourceUri  │
 └──────────────┘      └──────────────┘
 ```
 
-The compiler only goes **up** the arrows. Getting from `IssuerId` to `Assertion` would mean going up to
-`String` and back down, and not every `String` is an `Assertion`:
+The compiler only goes **up** the arrows. Getting from `IssuerId` to `ResourceUri` would mean going up to
+`String` and back down, and not every `String` is a `ResourceUri`:
 
 ```scala
 val text: String = issuer            // up: fine
-val a: Assertion = text              // down: error
-val a: Assertion = issuer            // sideways: error
+val r: ResourceUri = text            // down: error
+val r: ResourceUri = issuer          // sideways: error
 ```
 
 ### Where the new type comes from
@@ -149,8 +161,8 @@ val a: Assertion = issuer            // sideways: error
 Each object defines its own **opaque type**. Simplified:
 
 ```scala
-object IssuerId  { opaque type T <: String = String }
-object Assertion { opaque type T <: String = String }
+object IssuerId    { opaque type T <: String = String }
+object ResourceUri { opaque type T <: String = String }
 ```
 
 | Part | Meaning |
@@ -159,7 +171,7 @@ object Assertion { opaque type T <: String = String }
 | `<: String` | Tells everyone that every `T` is a `String` |
 | `= String` | What it really is, known only inside that object |
 
-Outside these objects, the compiler knows that `IssuerId.T` and `Assertion.T` are each *a kind of*
+Outside these objects, the compiler knows that `IssuerId.T` and `ResourceUri.T` are each *a kind of*
 `String`, but not that both are *exactly* `String`. So it can't treat them as the same.
 
 `RefinedType` leaves out the `<: String` part. Nobody outside is told that the value is a `String`,
@@ -222,10 +234,10 @@ library has a rule.
 Without `opaque`, a type alias is only another name for the same type, so mixing two up compiles:
 
 ```scala
-type IssuerId  = String
-type Assertion = String
+type IssuerId    = String
+type ResourceUri = String
 
-val a: Assertion = issuer            // compiles
+val r: ResourceUri = issuer          // compiles
 ```
 
 ### A rule alone doesn't either
@@ -298,7 +310,7 @@ That rule can't cover libraries, because we don't choose what their functions ta
 accepts any `String`, so this compiles, although it gives every agent the same `sub`:
 
 ```scala
-new JWTClaimsSet.Builder()
+JWTClaimsSet.Builder()
   .issuer(issuer)
   .subject(issuer)                   // wrong: should be agent
 ```
@@ -309,7 +321,7 @@ new JWTClaimsSet.Builder()
 
 ```scala
 def wagClaims(issuer: IssuerId, agent: AgentId, audience: IssuerId): JWTClaimsSet =
-  new JWTClaimsSet.Builder()
+  JWTClaimsSet.Builder()
     .issuer(issuer)
     .subject(agent)
     .audience(audience)
@@ -375,20 +387,25 @@ s"$issuer $user"                     // "https://as.saas.example user-1"
 ```
 
 So a refined type doesn't keep a credential out of the logs. For that, use a class with its own
-`toString`:
+`toString`. `AccessToken` and `Assertion` are written this way:
 
 ```scala
-final case class AccessToken(value: String) derives CanEqual {
-  override def toString: String = "[redacted]"
+final class AccessToken(val value: String) {
+  override def toString: String = "AccessToken([redacted])"
+  // equals compares in constant time; hashCode matches it
 }
 
-s"token: $token"                     // "token: [redacted]"
+s"token: $token"                     // "token: AccessToken([redacted])"
 ```
 
 This also covers the classes that contain it: printing a whole `TokenResponse` or `IssuedToken` shows
-`[redacted]` for the token.
+`AccessToken([redacted])` for the token.
 
-There is little for iron to check here anyway. The server creates the access token itself, and its
+**It isn't a `case class`.** A case class is a `Product`: its fields can be listed without calling
+`toString`. munit does that to show why two values differ, and so do some logging and debugging tools,
+so the token would show up there even with its `toString` replaced.
+
+There is little to check in an access token anyway. The server creates the access token itself, and its
 format is up to the `AccessTokenIssuer`: a signed JWT by default, but a random string would do too.
 
 ### Why not an opaque type?
@@ -419,13 +436,14 @@ than signing it.
 |---|---|---|---|
 | `opaque type` | Yes | No, unless you write it | No |
 | iron: an opaque type plus checks | Yes | Yes | No |
-| `case class` | Yes | No, unless you add it | **Yes** |
+| `case class` with its own `toString` | Yes | No, unless you add it | Only from `toString` |
+| Plain `final class` with its own `toString` | Yes | No, unless you add it | **Yes** |
 
-So: **iron to check a value, a class to hide it, and both if you need both.**
+So: **iron to check a value, a class to hide it.**
 
-`Assertion` needs both. It comes from outside, so iron checks its shape, and it is a credential, so
-`TokenRequest`, the class that carries it, hides it. An `Assertion` printed on its own still shows in
-full, so don't do that.
+`Assertion` needs both. It is a credential, so it is a class, and it comes from outside, so the only way
+to get one from text is `Assertion.either`, which checks its shape. `issueWag` returns one too, so a WAG
+is hidden from the moment it is signed. Write `.value` where the JWT itself is sent.
 
 ## Fixed sets of values
 

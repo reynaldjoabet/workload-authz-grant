@@ -36,17 +36,20 @@ final class WorkloadIdentityProvider[F[_]: Sync](
     differentiatingClaim: Option[DifferentiatingClaim] = None
 ) {
 
-  private val signer = new ECDSASigner(signingKey)
-  private val header =
-    new JWSHeader.Builder(ECDSA.resolveAlgorithm(signingKey.getCurve))
-      .`type`(new JOSEObjectType(Wag.JwtType))
+  private val signer: ECDSASigner = ECDSASigner(signingKey)
+  private val header              =
+    JWSHeader
+      .Builder(ECDSA.resolveAlgorithm(signingKey.getCurve))
+      .`type`(JOSEObjectType(Wag.JwtType))
       .keyID(signingKey.getKeyID)
       .build()
 
   /** The public keys, to publish at the JWK Set URL or `jwks_uri`. */
-  def publicJwks: VerificationKeys = VerificationKeys.applyUnsafe(new JWKSet(signingKey.toPublicJWK))
+  def publicJwks: VerificationKeys =
+    // The signing key is an EC key, so there is no RSA key to be too short.
+    VerificationKeys.assume(JWKSet(signingKey.toPublicJWK))
 
-  /** Issuer metadata for authorization servers that use [[KeySource.IssuerMetadata]]. */
+  /** Issuer metadata for authorization servers that use [[wag.server.registration.KeySource.IssuerMetadata]]. */
   def metadata(jwksUri: HttpsUrl): IssuerMetadata = IssuerMetadata(issuer, jwksUri)
 
   /** A WAG naming `agent`, for the AS whose issuer id is `audience`.
@@ -62,21 +65,22 @@ final class WorkloadIdentityProvider[F[_]: Sync](
       nickname: Option[Nickname] = None,
       claims: Map[ClaimName, ClaimValue] = Map.empty,
       notAfter: Option[Instant] = None
-  ): F[String] = {
+  ): F[Assertion] = {
     val reserved = Wag.ReservedClaims ++ differentiatingClaim.map(_.name)
     val clash    = claims.keySet.toSet[String].intersect(reserved)
     if (clash.nonEmpty)
-      Sync[F].raiseError(new IllegalArgumentException(s"claims reuse reserved names: ${clash.mkString(", ")}"))
+      Sync[F].raiseError(IllegalArgumentException(s"claims reuse reserved names: ${clash.mkString(", ")}"))
     else
       Clock[F].realTimeInstant.flatMap { now =>
         val byLifetime = now.plusMillis(lifetime.toMillis)
         val expiresAt  = notAfter.filter(_.isBefore(byLifetime)).getOrElse(byLifetime)
         // JWT times are whole seconds here, so compare what will be written.
         if (notAfter.exists(_.getEpochSecond <= now.getEpochSecond))
-          Sync[F].raiseError(new IllegalArgumentException(s"notAfter leaves no time for the WAG: $expiresAt"))
+          Sync[F].raiseError(IllegalArgumentException(s"notAfter leaves no time for the WAG: $expiresAt"))
         else
           Sync[F].delay {
-            val base = new JWTClaimsSet.Builder()
+            val base = JWTClaimsSet
+              .Builder()
               .issuer(issuer)
               .subject(agent)
               .audience(audience)
@@ -92,9 +96,9 @@ final class WorkloadIdentityProvider[F[_]: Sync](
                 case l: List[String] @unchecked => b.claim(name, l.asJava)
               }
             }
-            val jwt = new SignedJWT(header, all.build())
+            val jwt = SignedJWT(header, all.build())
             jwt.sign(signer)
-            jwt.serialize()
+            Assertion.signed(jwt.serialize())
           }
       }
   }

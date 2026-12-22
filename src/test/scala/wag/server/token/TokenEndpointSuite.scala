@@ -20,7 +20,7 @@ import wag.server.token.*
 import wag.testkit.Fixtures.*
 class TokenEndpointSuite extends CatsEffectSuite {
 
-  private def issueWag(scope: Set[Scope] = Set.empty): IO[String] =
+  private def issueWag(scope: Set[Scope] = Set.empty): IO[Assertion] =
     wip().issueWag(
       agentId,
       asIssuer,
@@ -43,7 +43,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
       assert(t.expiresIn > 0 && t.expiresIn <= 60, s"expires_in ${t.expiresIn}")
 
       val at = SignedJWT.parse(t.accessToken.value)
-      assert(at.verify(new ECDSAVerifier(asKey.toPublicJWK)))
+      assert(at.verify(ECDSAVerifier(asKey.toPublicJWK)))
       val c = at.getJWTClaimsSet
       assertEquals(c.getIssuer, asIssuer.value)
       assertEquals(c.getAudience.asScala.toList, List(apiUrl))
@@ -64,7 +64,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
 
   test("the access token never outlives the WAG") {
     val shortLived =
-      new WorkloadIdentityProvider[IO](wipIssuer, wipKey, lifetime = scala.concurrent.duration.Duration(20, "s"))
+      WorkloadIdentityProvider[IO](wipIssuer, wipKey, lifetime = scala.concurrent.duration.Duration(20, "s"))
     for {
       ep  <- endpoint()
       wag <- shortLived.issueWag(agentId, asIssuer, claims = roles)
@@ -122,9 +122,9 @@ class TokenEndpointSuite extends CatsEffectSuite {
   }
 
   test("symmetric algorithms are refused") {
-    val header = new JWSHeader.Builder(JWSAlgorithm.HS256).`type`(new JOSEObjectType(Wag.JwtType)).build()
-    val jwt    = new SignedJWT(header, claims().build())
-    jwt.sign(new MACSigner(Array.fill[Byte](32)(7)))
+    val header = JWSHeader.Builder(JWSAlgorithm.HS256).`type`(JOSEObjectType(Wag.JwtType)).build()
+    val jwt    = SignedJWT(header, claims().build())
+    jwt.sign(MACSigner(Array.fill[Byte](32)(7)))
     endpoint().flatMap(_.handle(form(jwt.serialize()))).map { r =>
       assert(errorOf(r, "invalid_grant").description.contains("HS256"))
     }
@@ -153,9 +153,9 @@ class TokenEndpointSuite extends CatsEffectSuite {
   test("missing sub, jti or exp are refused") {
     val now    = Instant.now()
     val broken = List(
-      new JWTClaimsSet.Builder(claims(now).build()).subject(null).build(),
-      new JWTClaimsSet.Builder(claims(now).build()).jwtID(null).build(),
-      new JWTClaimsSet.Builder(claims(now).build()).expirationTime(null).build()
+      JWTClaimsSet.Builder(claims(now).build()).subject(null).build(),
+      JWTClaimsSet.Builder(claims(now).build()).jwtID(null).build(),
+      JWTClaimsSet.Builder(claims(now).build()).expirationTime(null).build()
     )
     endpoint().flatMap(ep => broken.traverse(c => ep.handle(form(craft(claimSet = c))))).map { rs =>
       rs.foreach(r => expectError(r, "invalid_grant"))
@@ -298,9 +298,9 @@ class TokenEndpointSuite extends CatsEffectSuite {
     for {
       ep  <- endpoint()
       wag <- issueWag()
-      a   <- ep.handle(Map("grant_type" -> List("client_credentials"), "assertion" -> List(wag)))
+      a   <- ep.handle(Map("grant_type" -> List("client_credentials"), "assertion" -> List(wag.value)))
       b   <- ep.handle(Map("grant_type" -> List(Wag.GrantType)))
-      c   <- ep.handle(Map("grant_type" -> List(Wag.GrantType), "assertion" -> List(wag, wag)))
+      c   <- ep.handle(Map("grant_type" -> List(Wag.GrantType), "assertion" -> List(wag.value, wag.value)))
       d   <- ep.handle(form("not-a-jwt"))
     } yield {
       expectError(a, "unsupported_grant_type")

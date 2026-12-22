@@ -51,21 +51,6 @@ object RegistrationId
   given CanEqual[T, T] = CanEqual.derived
 }
 
-/** The `assertion` parameter of a token request: a signed JWT in compact form (RFC 7515 section 7.1), three non-empty
-  * base64url parts. Only the shape is checked here; whether to trust it is up to
-  * [[wag.server.validation.WagValidator]].
-  *
-  * It prints as is, and it is a bearer credential: keep it out of logs.
-  */
-type Assertion = Assertion.T
-object Assertion
-    extends RefinedSubtype[
-      String,
-      DescribedAs[Match["[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+"], "Should be a signed JWT in compact form"]
-    ] {
-  given CanEqual[T, T] = CanEqual.derived
-}
-
 /** The name of a JWT claim. */
 type ClaimName = ClaimName.T
 object ClaimName extends RefinedSubtype[String, Not[Blank]] {

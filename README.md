@@ -66,33 +66,33 @@ import wag.server.registration.{KeySource, WipKeyResolver, WipRegistration, WipR
 import wag.server.token.{JwtAccessTokenIssuer, OAuthError, TokenEndpoint, TokenResponse}
 
 // Platform side: the Workload Identity Provider
-val wipKey = new ECKeyGenerator(Curve.P_256).keyID("key-2026-10").generate()
-val wip = new WorkloadIdentityProvider[IO](
-  IssuerId.applyUnsafe("https://acme.agents.platform.example"),
+val wipKey = ECKeyGenerator(Curve.P_256).keyID("key-2026-10").generate()
+val wip = WorkloadIdentityProvider[IO](
+  IssuerId("https://acme.agents.platform.example"),
   wipKey
 )
 
 // Authorization server side
 val config = AuthorizationServerConfig(
-  issuer = IssuerId.applyUnsafe("https://as.saas.example"),
-  tokenEndpoint = HttpsUrl.applyUnsafe("https://as.saas.example/token")
+  issuer = IssuerId("https://as.saas.example"),
+  tokenEndpoint = HttpsUrl("https://as.saas.example/token")
 )
 // Trust the WIP once. In production use KeySource.IssuerMetadata with WipKeyResolver.http.
 val acme = WipRegistration(RegistrationId("acme"), wip.issuer, KeySource.Jwks(wip.publicJwks))
 // Agents whose `roles` claim holds "databases-team" may read tickets.
-val policy = new ClaimMappingPolicy[IO](
+val policy = ClaimMappingPolicy[IO](
   Map(
     acme.id -> List(
       PermissionRule(
         PolicyClaimName("roles"),
         "databases-team",
-        ResourceUri.applyUnsafe("https://api.saas.example/"),
+        ResourceUri("https://api.saas.example/"),
         Set(Scope("tickets:read"))
       )
     )
   )
 )
-val asKey = new ECKeyGenerator(Curve.P_256).keyID("as-1").generate()
+val asKey = ECKeyGenerator(Curve.P_256).keyID("as-1").generate()
 
 val program: IO[Either[OAuthError, TokenResponse]] =
   for {
@@ -101,7 +101,7 @@ val program: IO[Either[OAuthError, TokenResponse]] =
       WipRegistrations.unsafe(acme),
       WipKeyResolver.static[IO],
       policy,
-      new JwtAccessTokenIssuer[IO](config, asKey)
+      JwtAccessTokenIssuer[IO](config, asKey)
     )
     // An agent the AS has never heard of asks its WIP for a WAG ...
     wag <- wip.issueWag(
@@ -110,7 +110,7 @@ val program: IO[Either[OAuthError, TokenResponse]] =
       claims = Map(ClaimName("roles") -> List("databases-team"))
     )
     // ... and trades it for an access token, with no client registration.
-    result <- endpoint.handle(Map("grant_type" -> List(Wag.GrantType), "assertion" -> List(wag)))
+    result <- endpoint.handle(Map("grant_type" -> List(Wag.GrantType), "assertion" -> List(wag.value)))
   } yield result
 ```
 
@@ -128,10 +128,13 @@ src/main/scala/wag/
 ├── Wag.scala                          identifiers fixed by the draft (typ, grant type, URIs)
 ├── ScopeExamples.scala                example scopes, ours and real providers' (not in the draft)
 ├── model/                             types both sides share
+│   ├── Assertion.scala                a signed JWT (a WAG); hides its value when printed
+│   ├── ConstantTime.scala             compares credentials in constant time
 │   ├── RefinedTypes.scala             iron refined types: IssuerId, AgentId, JwtId, ...
 │   ├── VerificationKeys.scala         a JWK Set with no RSA key under 2048 bits
 │   ├── IssuerMetadata.scala           the metadata a WIP publishes and an AS reads
-│   ├── Constraints.scala              iron constraints for URLs and resource URIs
+│   ├── Constraints.scala              iron constraints for URLs, durations and algorithms
+│   ├── UriChecks.scala                the URI rules, run on literals while compiling
 │   └── DifferentiatingClaim.scala     claim + value that tell WIPs on one issuer apart
 ├── provider/                          the Platform side (section 5.1)
 │   └── WorkloadIdentityProvider.scala issues and signs WAGs, publishes keys and metadata

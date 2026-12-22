@@ -17,33 +17,33 @@ class ReadmeExampleSuite extends CatsEffectSuite {
 
   test("README example: a new agent gets an access token") {
     // --- Platform side: the Workload Identity Provider ---------------------------------
-    val wipKey = new ECKeyGenerator(Curve.P_256).keyID("key-2026-10").generate()
-    val wip    = new WorkloadIdentityProvider[IO](
-      IssuerId.applyUnsafe("https://acme.agents.platform.example"),
+    val wipKey = ECKeyGenerator(Curve.P_256).keyID("key-2026-10").generate()
+    val wip    = WorkloadIdentityProvider[IO](
+      IssuerId("https://acme.agents.platform.example"),
       wipKey
     )
 
     // --- Authorization server side -----------------------------------------------------
     val config = AuthorizationServerConfig(
-      issuer = IssuerId.applyUnsafe("https://as.saas.example"),
-      tokenEndpoint = HttpsUrl.applyUnsafe("https://as.saas.example/token")
+      issuer = IssuerId("https://as.saas.example"),
+      tokenEndpoint = HttpsUrl("https://as.saas.example/token")
     )
     // Trust the WIP once. In production use KeySource.IssuerMetadata with WipKeyResolver.http.
     val acme = WipRegistration(RegistrationId("acme"), wip.issuer, KeySource.Jwks(wip.publicJwks))
     // Agents whose `roles` claim holds "databases-team" may read tickets.
-    val policy = new ClaimMappingPolicy[IO](
+    val policy = ClaimMappingPolicy[IO](
       Map(
         acme.id -> List(
           PermissionRule(
             PolicyClaimName("roles"),
             "databases-team",
-            ResourceUri.applyUnsafe("https://api.saas.example/"),
+            ResourceUri("https://api.saas.example/"),
             Set(Scope("tickets:read"))
           )
         )
       )
     )
-    val asKey = new ECKeyGenerator(Curve.P_256).keyID("as-1").generate()
+    val asKey = ECKeyGenerator(Curve.P_256).keyID("as-1").generate()
 
     val program: IO[Either[OAuthError, TokenResponse]] =
       for {
@@ -52,7 +52,7 @@ class ReadmeExampleSuite extends CatsEffectSuite {
           WipRegistrations.unsafe(acme),
           WipKeyResolver.static[IO],
           policy,
-          new JwtAccessTokenIssuer[IO](config, asKey)
+          JwtAccessTokenIssuer[IO](config, asKey)
         )
         // An agent the AS has never heard of asks its WIP for a WAG ...
         wag <- wip.issueWag(
@@ -61,7 +61,7 @@ class ReadmeExampleSuite extends CatsEffectSuite {
           claims = Map(ClaimName("roles") -> List("databases-team"))
         )
         // ... and trades it for an access token, with no client registration.
-        result <- endpoint.handle(Map("grant_type" -> List(Wag.GrantType), "assertion" -> List(wag)))
+        result <- endpoint.handle(Map("grant_type" -> List(Wag.GrantType), "assertion" -> List(wag.value)))
       } yield result
 
     program.map {
