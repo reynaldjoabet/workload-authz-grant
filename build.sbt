@@ -35,6 +35,7 @@ lazy val core = (project in file("modules/core"))
       jsoniterCore,
       jsoniterMacros % "compile-internal",
       iron,
+      ironJsoniter,
       nimbusJoseJwt,
       munit % Test
     )
