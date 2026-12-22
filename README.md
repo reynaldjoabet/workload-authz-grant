@@ -47,6 +47,8 @@ the effects: the clock, key fetching, state, logging and HTTP.
   WAG in general.
 - [docs/refined-types.md](docs/refined-types.md): how the code uses refined types, and why they are all
   `RefinedSubtype`.
+- [docs/zio-http-explained.md](docs/zio-http-explained.md): how zio-http works, with diagrams: handlers,
+  routes, errors, middlewares and aspects, and the server. For readers of the ZIO module.
 
 ## Build and test
 
