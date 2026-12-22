@@ -30,8 +30,7 @@ private[wag] object WipKeyDocuments {
         (),
         s"metadata issuer ${metadata.issuer} differs from registered $issuer"
       )
-      uri <- HttpsUrl.either(metadata.jwksUri).left.map(e => s"jwks_uri ${metadata.jwksUri}: $e")
-    } yield uri
+    } yield metadata.jwksUri
 
   /** The usable keys of a JWK Set, and how many weak ones were left out. */
   def parseJwks(url: HttpsUrl, body: String): Either[String, (keys: VerificationKeys, weak: Int)] =

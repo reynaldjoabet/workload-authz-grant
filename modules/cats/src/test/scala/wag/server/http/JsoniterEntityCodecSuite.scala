@@ -15,12 +15,12 @@ import org.http4s.{
   Status
 }
 
-import wag.model.{ByteLimit, IssuerMetadata}
+import wag.model.{ByteLimit, HttpsUrl, IssuerId, IssuerMetadata}
 
 class JsoniterEntityCodecSuite extends CatsEffectSuite {
   import JsoniterEntityCodec.given
 
-  private val metadata = IssuerMetadata("https://platform.example", "https://platform.example/jwks")
+  private val metadata = IssuerMetadata(IssuerId("https://platform.example"), HttpsUrl("https://platform.example/jwks"))
 
   private def json(body: String) =
     Request[IO]().withEntity(body).withContentType(`Content-Type`(MediaType.application.json))

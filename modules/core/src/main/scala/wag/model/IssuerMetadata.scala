@@ -2,13 +2,13 @@ package wag.model
 
 import com.github.plokhotnyuk.jsoniter_scala.core.*
 import com.github.plokhotnyuk.jsoniter_scala.macros.*
+import io.github.iltotore.iron.jsoniter.given
 
 /** The metadata a WIP publishes about itself (RFC 8414 or OIDC Discovery): the two fields that WAG needs.
   *
-  * The fields are plain strings because this is also what an AS reads from the network. A derived codec would not check
-  * a refined type's constraint.
+  * The codec checks both URLs, so an AS that reads this refuses a document in which either is bad. It needs both.
   */
-final case class IssuerMetadata(issuer: String, jwksUri: String) derives CanEqual
+final case class IssuerMetadata(issuer: IssuerId, jwksUri: HttpsUrl) derives CanEqual
 
 object IssuerMetadata {
   given codec: JsonValueCodec[IssuerMetadata] =
