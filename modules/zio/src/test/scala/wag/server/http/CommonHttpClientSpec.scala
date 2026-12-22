@@ -58,6 +58,14 @@ object CommonHttpClientSpec extends ZIOSpecDefault {
         always  <- tries(ClosedChannelException(), 100)
         another <- tries(IOException("No route to host"), 1)
       } yield assertTrue(once == (true, 2), always == (false, 3), another == (false, 1))
+    },
+    test("a POST is never sent again") {
+      for {
+        sent <- Ref.make(0)
+        client = ZClient.fromDriver(answering(sent.update(_ + 1) *> ZIO.fail(ClosedChannelException())))
+        result <- CommonHttpClient(client).postJson(url, "{}", limit, timeout).either
+        n      <- sent.get
+      } yield assertTrue(result.isLeft, n == 1)
     }
   )
 

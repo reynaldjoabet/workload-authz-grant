@@ -35,7 +35,8 @@ object AuthorizationServerRoutes {
       Method.GET / ".well-known" / "oauth-authorization-server" -> Handler.succeed(json(Status.Ok, metadata))
     )
 
-  private def readForm(request: Request, maxBodyBytes: ByteLimit): IO[OAuthError, Map[String, List[String]]] =
+  /** Every parameter with all its values, or the error to answer. */
+  private[wag] def readForm(request: Request, maxBodyBytes: ByteLimit): IO[OAuthError, Map[String, List[String]]] =
     // RFC 6749 section 3.2: the parameters are sent as application/x-www-form-urlencoded.
     if (!isForm(request)) ZIO.fail(OAuthError.invalidRequest(s"body must be $FormMediaType"))
     else
@@ -64,7 +65,7 @@ object AuthorizationServerRoutes {
 
   private def success(t: TokenResponse): Response = json(Status.Ok, TokenBody.from(t)).addHeaders(noStore)
 
-  private def error(e: OAuthError): Response = {
+  private[wag] def error(e: OAuthError): Response = {
     val response = json(Status.fromInt(e.status), ErrorBody.from(e)).addHeaders(noStore)
     e.retryAfter.fold(response) { d =>
       response.addHeader(Header.Custom("Retry-After", TokenEndpointHeaders.retryAfterSeconds(d).toString))
