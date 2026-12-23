@@ -5,24 +5,27 @@ built with [iron][iron], so the compiler can tell them apart. Iron offers two wa
 **This library uses `RefinedSubtype` for all of its refined types.** This page explains the difference
 and why. Credentials are the exception: they are [classes that hide their value](#neither-one-hides-a-secret).
 
-They are defined in [RefinedTypes.scala](../modules/core/src/main/scala/wag/model/RefinedTypes.scala). The examples
+The types of the draft are defined in
+[RefinedTypes.scala](../modules/core/src/main/scala/wag/model/RefinedTypes.scala). The types of an OpenID Connect server
+(`ClientId`, `RedirectUri`, `UserId`, `Email`, ...) are in
+[package.scala](../modules/core/src/main/scala/wag/model/package.scala); the library itself doesn't use them yet. The examples
 marked "error" are checked in
 [RefinedTypesSuite.scala](../modules/core/src/test/scala/wag/model/RefinedTypesSuite.scala).
 
 ## In short
 
 ```scala
-object IssuerId extends RefinedSubtype[String, IssuerUrlConstraint] // is a String
-object UserId   extends RefinedType[String, Not[Blank]]             // is not a String
+object IssuerId  extends RefinedSubtype[String, IssuerUrlConstraint] // is a String
+object AccountId extends RefinedType[String, Not[Blank]]             // is not a String
 ```
 
-`UserId` is made up for this page, as an example of the other kind.
+`AccountId` is made up for this page, as an example of the other kind.
 
 - **Both** guarantee that the value was checked, and both stop you from mixing up two refined types.
 - **Only `RefinedType`** also stops you from using the value as a plain `String`, unless you write
   `.value`.
 
-| From | To | `RefinedSubtype` (`IssuerId`) | `RefinedType` (`UserId`) |
+| From | To | `RefinedSubtype` (`IssuerId`) | `RefinedType` (`AccountId`) |
 |---|---|---|---|
 | A plain `String` | The refined type | Must be checked first | Must be checked first |
 | The refined type | Another refined type | Error | Error |
@@ -33,10 +36,10 @@ object UserId   extends RefinedType[String, Not[Blank]]             // is not a 
 These examples use:
 
 ```scala
-val issuer: IssuerId = IssuerId("https://as.saas.example")
-val agent: AgentId   = AgentId("agent/7f3d9as3") // also a RefinedSubtype
-val user: UserId     = UserId("user-1")
-val text: String     = "https://as.saas.example"
+val issuer: IssuerId   = IssuerId("https://as.saas.example")
+val agent: AgentId     = AgentId("agent/7f3d9as3") // also a RefinedSubtype
+val account: AccountId = AccountId("account-1")
+val text: String       = "https://as.saas.example"
 ```
 
 **A plain `String` is refused, even if its content is valid.** It has to be checked first:
@@ -64,11 +67,11 @@ val s: String = issuer
 issuer.startsWith("https://")
 issuer == "https://as.saas.example"
 
-// RefinedType: a UserId is not
-val s: String = user                 // error
-user.startsWith("user")              // error
-user == "user-1"                     // error, because of -language:strictEquality
-val s: String = user.value           // fine
+// RefinedType: an AccountId is not
+val s: String = account              // error
+account.startsWith("account")        // error
+account == "account-1"               // error, because of -language:strictEquality
+val s: String = account.value        // fine
 ```
 
 | | `RefinedSubtype` | `RefinedType` |
@@ -382,7 +385,7 @@ Scala prefers a type's own method over an extension whenever the arguments fit. 
 Both kinds print as the plain value, because at run time they are plain strings:
 
 ```scala
-s"$issuer $user"                     // "https://as.saas.example user-1"
+s"$issuer $account"                  // "https://as.saas.example account-1"
 ```
 
 So a refined type doesn't keep a credential out of the logs. For that, use a class with its own

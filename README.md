@@ -275,6 +275,8 @@ modules/core/src/main/scala/wag/
 │   ├── Assertion.scala                a signed JWT (a WAG); hides its value when printed
 │   ├── ConstantTimeEquality.scala     compares credentials in constant time
 │   ├── RefinedTypes.scala             iron refined types: IssuerId, AgentId, JwtId, ...
+│   ├── package.scala                  iron types of an OpenID Connect server: ClientId, UserId, Email, ...
+│   ├── Credential.scala               the base of its credentials; hides their value when printed
 │   ├── VerificationKeys.scala         a JWK Set with no RSA key under 2048 bits
 │   ├── IssuerMetadata.scala           the metadata a WIP publishes and an AS reads
 │   ├── Constraints.scala              iron constraints for URLs, durations and algorithms

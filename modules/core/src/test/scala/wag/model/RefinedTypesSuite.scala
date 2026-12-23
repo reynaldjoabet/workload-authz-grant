@@ -59,27 +59,27 @@ class RefinedTypesSuite extends FunSuite {
   }
 
   // The examples in docs/refined-types.md. The library itself only uses RefinedSubtype.
-  private val issuer: IssuerId = IssuerId("https://as.saas.example")
-  private val agent: AgentId   = AgentId("agent/7f3d9as3")
-  private val user: UserId     = UserId("user-1")
+  private val issuer: IssuerId   = IssuerId("https://as.saas.example")
+  private val agent: AgentId     = AgentId("agent/7f3d9as3")
+  private val account: AccountId = AccountId("account-1")
 
   test("a RefinedSubtype can be used as a String, a RefinedType needs .value") {
-    val issuerText: String = issuer
-    val userText: String   = user.value
+    val issuerText: String  = issuer
+    val accountText: String = account.value
     assertEquals(issuerText, "https://as.saas.example")
-    assertEquals(userText, "user-1")
+    assertEquals(accountText, "account-1")
     assert(issuer == "https://as.saas.example")
     assert(issuer.startsWith("https://"))
-    assert(compileErrors("val s: String = user").nonEmpty)
-    assert(compileErrors("user == \"user-1\"").nonEmpty)
-    assert(compileErrors("user.startsWith(\"user\")").nonEmpty)
+    assert(compileErrors("val s: String = account").nonEmpty)
+    assert(compileErrors("account == \"account-1\"").nonEmpty)
+    assert(compileErrors("account.startsWith(\"account\")").nonEmpty)
   }
 
   test("a refined type accepts neither an unchecked value nor another refined type") {
     val text = "https://as.saas.example"
     assertEquals(text.length, 23)
     assert(compileErrors("val i: IssuerId = text").nonEmpty)
-    assert(compileErrors("val u: UserId = text").nonEmpty)
+    assert(compileErrors("val u: AccountId = text").nonEmpty)
     assert(compileErrors("val i: IssuerId = agent").nonEmpty)
     assert(compileErrors("val u: HttpsUrl = issuer").nonEmpty)
     assert(compileErrors("val r: ResourceUri = text").nonEmpty)
@@ -133,7 +133,7 @@ class RefinedTypesSuite extends FunSuite {
   }
 
   test("both kinds print as the plain value") {
-    assertEquals(s"$issuer $user", "https://as.saas.example user-1")
+    assertEquals(s"$issuer $account", "https://as.saas.example account-1")
   }
 
   test("durations from literals are checked while compiling, others when they are created") {
@@ -155,8 +155,8 @@ class RefinedTypesSuite extends FunSuite {
 }
 
 /** A RefinedType, to compare with the library's types. */
-type UserId = UserId.T
-object UserId extends RefinedType[String, Not[Blank]] {
+type AccountId = AccountId.T
+object AccountId extends RefinedType[String, Not[Blank]] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
