@@ -146,7 +146,7 @@ class SkunkStorageSuite extends PostgresStorageSuite {
       .Builder[IO]
       .withHost(db.host)
       .withPort(db.port)
-      .withUser(db.user)
+      .withUserAndPassword(db.user, db.password)
       .withDatabase(db.name)
       .pooled(8)
       .map(sessions => (SkunkReplayGuard(sessions), SkunkAgentDirectory(sessions)))

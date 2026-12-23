@@ -19,10 +19,11 @@ ThisBuild / scalacOptions := Seq(
   "-Xmax-inlines:64"
 )
 
-// The storage tests start a PostgreSQL that stops with their JVM, so they get one of their own: sbt's keeps running.
+// The storage tests start a PostgreSQL in Docker that is removed when their JVM ends, so they get one of their own:
+// sbt's keeps running.
 lazy val postgresTests = Seq(
   Test / fork := true,
-  libraryDependencies ++= Seq(postgresql, embeddedPostgres, embeddedPostgresMacArm).map(_ % Test)
+  libraryDependencies ++= Seq(postgresql % Test, testcontainersPostgres % Test)
 )
 
 // The rules of the draft live in core, once. cats and zio run them with an effect library and an HTTP library, and

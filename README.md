@@ -60,7 +60,7 @@ the effects: the clock, key fetching, state, logging and HTTP.
 
 ## Build and test
 
-Requires a JDK (tested on 25) and sbt 2.1.3. The project uses Scala 3.9.0 with strict compiler
+Requires a JDK (tested on 25), sbt 2.1.3 and, for the tests, a running Docker. The project uses Scala 3.9.0 with strict compiler
 options (`-language:strictEquality`, `-Wvalue-discard`, `-Wnonunit-statement`).
 
 ```sh
@@ -259,7 +259,7 @@ the same way and pass the same tests as the in-memory pair, so choose by library
 - Every value with a rule is read and written as its iron type, and the codec checks what it reads: iron's own for
   doobie and skunk (add `iron-doobie` or `iron-skunk` as well), ours for Magnum and Quill.
 - The tables are in [V1__wag.sql](modules/core/src/main/resources/wag/postgres/V1__wag.sql). Run it with your own
-  migrations. Expired `jti` rows stay until a job of yours deletes them; the statement is in that file.
+  migrations. Expired `jti` rows stay until a job of yours deletes them, 1,000 at a time; the statement is in that file.
 - Magnum and Quill can't stop a running query when its fiber is interrupted. Set PostgreSQL's `statement_timeout`.
 
 ## Layout

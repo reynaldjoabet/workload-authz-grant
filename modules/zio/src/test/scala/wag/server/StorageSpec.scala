@@ -48,10 +48,10 @@ abstract class StorageSpec(name: String) extends ZIOSpecDefault {
         later   <- firstUse(t0.plusSeconds(200), t0.plusSeconds(61))
         replay2 <- firstUse(t0.plusSeconds(200), t0.plusSeconds(62))
       } yield assertTrue(first, !replay, other, later, !replay2)
-    }.provide(storage),
+    },
     test("of many requests at once with one jti, only one is first") {
       ZIO.foreachPar(List.fill(20)(()))(_ => firstUse(t1, t0)).map(r => assertTrue(r.count(identity) == 1))
-    }.provide(storage),
+    },
     test("an agent keeps its first use and its nickname, and gets the new last use") {
       val key = AgentKey(acme, agentId)
       for {
@@ -67,7 +67,7 @@ abstract class StorageSpec(name: String) extends ZIOSpecDefault {
         found == second.toOption,
         renamed == Right(AgentRecord(key, t0, t1, Some(Nickname("Bugs"))))
       )
-    }.provide(storage),
+    },
     test("a full registration refuses new agents, but not the ones it knows, nor those of another registration") {
       for {
         first   <- accept(capped(AgentLimit(1)), agent(1), None, t0)
@@ -82,18 +82,18 @@ abstract class StorageSpec(name: String) extends ZIOSpecDefault {
         again.isRight,
         same.exists(_.firstSeen.equals(t1))
       )
-    }.provide(storage),
+    },
     test("many new agents at once do not get past the limit") {
       ZIO
         .foreachPar(List.range(0, 20))(n => accept(capped(AgentLimit(3)), agent(n), None, t0))
         .map(r => assertTrue(r.count(_.isRight) == 3))
-    }.provide(storage),
+    },
     test("many first requests of one agent at once are all accepted, and count once") {
       ZIO
         .foreachPar(List.fill(20)(()))(_ => accept(capped(AgentLimit(1)), agentId, None, t0))
         .map(r => assertTrue(r.count(_.isRight) == 20))
-    }.provide(storage)
-  )
+    }
+  ).provide(storage) // builds it again for each test, unlike provideShared
 }
 
 object InMemoryStorageSpec extends StorageSpec("in memory") {
