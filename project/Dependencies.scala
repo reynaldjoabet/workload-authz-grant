@@ -7,7 +7,7 @@ object Dependencies {
     val catsEffect      = "3.7.1"
     val http4s          = "0.23.39"
     val jsoniter        = "2.45.0"
-    val nimbusJoseJwt   = "10.11"
+    val nimbusJoseJwt   = "10.11.1"
     val iron            = "3.4.1"
     val log4cats        = "2.8.0"
     val zio             = "2.1.28"
