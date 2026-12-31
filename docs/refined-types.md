@@ -392,12 +392,12 @@ So a refined type doesn't keep a credential out of the logs. For that, use a cla
 `toString`. `AccessToken` and `Assertion` are written this way:
 
 ```scala
-final class AccessToken(val value: String) {
-  override def toString: String = "AccessToken([redacted])"
-  // equals compares in constant time; hashCode matches it
-}
+final class AccessToken private (value: String :| (Not[Blank] & VisibleAscii))
+    extends TextCredential[Not[Blank] & VisibleAscii](value)
+object AccessToken extends TextCredentialCompanion[AccessToken, Not[Blank] & VisibleAscii](new AccessToken(_))
 
-s"token: $token"                     // "token: AccessToken([redacted])"
+AccessToken.either(raw).map(token => s"token: $token")
+// Right("token: AccessToken([redacted])") for valid input
 ```
 
 This also covers the classes that contain it: printing a whole `TokenResponse` or `IssuedAccessToken` shows
@@ -407,8 +407,10 @@ This also covers the classes that contain it: printing a whole `TokenResponse` o
 `toString`. munit does that to show why two values differ, and so do some logging and debugging tools,
 so the token would show up there even with its `toString` replaced.
 
-There is little to check in an access token anyway. The server creates the access token itself, and its
-format is up to the `AccessTokenIssuer`: a signed JWT by default, but a random string would do too.
+Use `AccessToken.either(raw)` in place of `AccessToken(raw)`. Iron rejects empty, blank, or
+non-printable-ASCII text (RFC 6749 appendix A.12). The issuer can choose an opaque token or a signed JWT.
+`Assertion.either(raw)` checks the stricter `CompactJws` rule. Both wrappers inherit redaction and
+constant-time text comparison from `TextCredential`. Reading `.value` exposes the credential.
 
 ### Why not an opaque type?
 

@@ -350,7 +350,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
   }
 
   test("an access token does not show up when its response is printed") {
-    val response = TokenResponse(AccessToken("secret-token"), 60, scopes("tickets:read"))
+    val response = TokenResponse(valid(AccessToken.either("secret-token")), 60, scopes("tickets:read"))
     assert(!response.toString.contains("secret-token"))
     assert(!IssuedAccessToken(response.accessToken, 60, response.scope).toString.contains("secret-token"))
   }

@@ -57,7 +57,7 @@ private[wag] final class AccessTokenSigner(config: AuthorizationServerConfig, si
     val claims  = access.resource.fold(builder)(r => builder.audience(r)).build()
     val jwt     = SignedJWT(header, claims)
     jwt.sign(signer)
-    Right(IssuedAccessToken(AccessToken(jwt.serialize()), secondsLeft(now, exp), access.scope))
+    Right(IssuedAccessToken(AccessToken.generated(jwt.serialize()), secondsLeft(now, exp), access.scope))
   }
 
   /** Whole seconds from `now` to `exp`, rounded down so the client never uses the token after it ends. */

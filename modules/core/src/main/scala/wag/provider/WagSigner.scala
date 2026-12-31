@@ -73,7 +73,7 @@ private[wag] final class WagSigner(
       }
       val jwt = SignedJWT(header, all.build())
       jwt.sign(signer)
-      Right(Assertion.signed(jwt.serialize()))
+      Right(Assertion.generated(jwt.serialize()))
     }
   }
 }

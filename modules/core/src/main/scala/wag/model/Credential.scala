@@ -7,7 +7,7 @@ import java.util.Arrays
 /** A credential whose text met `Rule`. It is a class around the checked text, and not a refined type, because a refined
   * type prints its value: see [[Assertion]]. [[value]] is the credential itself, for the code that sends or checks it.
   */
-private[model] abstract class TextCredential[Rule](val value: String :| Rule) {
+private[wag] abstract class TextCredential[Rule](val value: String :| Rule) {
   override def toString: String = s"${getClass.getSimpleName}([redacted])"
 
   override def equals(other: Any): Boolean = other match {
@@ -19,13 +19,17 @@ private[model] abstract class TextCredential[Rule](val value: String :| Rule) {
 }
 
 /** The companion of a [[TextCredential]]. It has no `apply` for literals: a credential is not written in the code. */
-private[model] abstract class TextCredentialCompanion[C <: TextCredential[Rule], Rule](build: (String :| Rule) => C)(
-    using rule: RuntimeConstraint[String, Rule]
+private[wag] abstract class TextCredentialCompanion[C <: TextCredential[Rule], Rule](build: (String :| Rule) => C)(using
+    rule: RuntimeConstraint[String, Rule]
 ) {
   given CanEqual[C, C] = CanEqual.derived
 
   def either(value: String): Either[String, C] =
     Either.cond(rule.test(value), build(value.assume[Rule]), rule.message)
+
+  /** For library-generated text. Failure indicates an internal error. Never include the credential in the error. */
+  private[wag] def generated(value: String): C =
+    either(value).fold(message => throw new IllegalStateException(message), identity)
 }
 
 /** The same as [[TextCredential]] for bytes, such as a key. */

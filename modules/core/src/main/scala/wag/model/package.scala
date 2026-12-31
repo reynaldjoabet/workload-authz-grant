@@ -165,7 +165,7 @@ final class AuthCode private (value: String :| VisibleAscii) extends TextCredent
 object AuthCode extends TextCredentialCompanion[AuthCode, VisibleAscii](new AuthCode(_))
 
 /** An access token from any server (RFC 6749 appendix A.12). The tokens our own token endpoint issues are
-  * `wag.server.token.AccessToken`, which checks nothing.
+  * `wag.server.token.AccessToken` (`Not[Blank] & VisibleAscii`).
   */
 final class AccessToken2 private (value: String :| VisibleAscii) extends TextCredential[VisibleAscii](value)
 object AccessToken2 extends TextCredentialCompanion[AccessToken2, VisibleAscii](new AccessToken2(_))
