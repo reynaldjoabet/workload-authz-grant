@@ -354,4 +354,51 @@ class TokenEndpointSuite extends CatsEffectSuite {
     assert(!response.toString.contains("secret-token"))
     assert(!IssuedAccessToken(response.accessToken, 60, response.scope).toString.contains("secret-token"))
   }
+
+  test("an unauthorized agent does not use up a registration's maxAgents") {
+    val capped = WipRegistrations.unsafe(acmeRegistration.copy(maxAgents = Some(AgentLimit(1))))
+    for {
+      ep     <- endpoint(registrations = capped)
+      denied <- wip()
+        .issueWag(AgentId("agent/no-role"), asIssuer, claims = Map(ClaimName("roles") -> List("other")))
+        .flatMap(w => ep.handle(form(w)))
+      allowed <- wip().issueWag(AgentId("agent/allowed"), asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
+    } yield {
+      expectError(denied, "invalid_grant")
+      expectToken(allowed)
+    }
+  }
+
+  test("crit headers, oversized or control-char identifiers, and nbf >= exp are refused") {
+    val now = Instant.now()
+    for {
+      ep      <- endpoint()
+      crit    <- ep.handle(form(craft(header = _.criticalParams(Set("exp").asJava))))
+      longSub <- ep.handle(form(craft(claimSet = claims(now).subject("a" * 1025).build())))
+      nulJti  <- ep.handle(form(craft(claimSet = claims(now).jwtID("id\u00001").build())))
+      badNbf  <- ep.handle(
+        form(
+          craft(
+            claimSet = claims(now)
+              .notBeforeTime(Date.from(now.plusSeconds(10)))
+              .expirationTime(Date.from(now.plusSeconds(5)))
+              .build()
+          )
+        )
+      )
+    } yield {
+      expectError(crit, "invalid_grant")
+      expectError(longSub, "invalid_grant")
+      expectError(nulJti, "invalid_grant")
+      expectError(badNbf, "invalid_grant")
+    }
+  }
+
+  test("issued JWT access tokens carry typ at+jwt (RFC 9068)") {
+    for {
+      ep  <- endpoint()
+      res <- issueWag().flatMap(w => ep.handle(form(w)))
+      jwt = SignedJWT.parse(tokenOf(res).accessToken.value)
+    } yield assertEquals(jwt.getHeader.getType.getType, "at+jwt")
+  }
 }

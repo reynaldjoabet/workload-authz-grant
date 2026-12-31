@@ -125,9 +125,10 @@ object AuthorizationServerRoutesSpec extends ZIOSpecDefault {
       )
     }.provide(endpoint()),
     test("error_description keeps to the characters RFC 6749 allows") {
+      val header = s"""{"alg":"ES256","typ":"${Wag.JwtType}"}"""
       for {
-        quoted  <- run(presenting(jwt("""{"alg":"ES256"}""", """{"iss":"a\"b\\cé"}"""))).flatMap(json)
-        unicode <- run(presenting(jwt("""{"alg":"ES256"}""", """{"iss":"\ud800"}"""))).flatMap(json)
+        quoted  <- run(presenting(jwt(header, """{"iss":"a\"b\\cé"}"""))).flatMap(json)
+        unicode <- run(presenting(jwt(header, """{"iss":"\ud800"}"""))).flatMap(json)
       } yield {
         val descriptions = List(quoted, unicode).map(JSONObjectUtils.getString(_, "error_description"))
         assertTrue(

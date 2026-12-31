@@ -1,7 +1,7 @@
 package wag.server.validation
 
 import com.nimbusds.jose.crypto.{ECDSAVerifier, RSASSAVerifier}
-import com.nimbusds.jose.jwk.{ECKey, JWK, JWKMatcher, JWKSelector, RSAKey}
+import com.nimbusds.jose.jwk.{Curve, ECKey, JWK, JWKMatcher, JWKSelector, RSAKey}
 import com.nimbusds.jose.{JWSHeader, JWSVerifier}
 import com.nimbusds.jwt.{JWTClaimsSet, SignedJWT}
 import java.time.Instant
@@ -35,14 +35,17 @@ private[wag] enum SignatureCheck derives CanEqual {
   */
 private[wag] final class WagChecks(config: AuthorizationServerConfig, registrations: WipRegistrations) {
 
-  /** Everything that can be checked without the WIP's keys. */
+  /** Everything that can be checked without the WIP's keys. The header is checked before the claims are parsed, since
+    * it is the cheaper of the two.
+    */
   def beforeSignature(assertion: Assertion): Either[WagError, UnverifiedWag] =
     for {
       jwt    <- parse(assertion)
-      claims <- claimsOf(jwt)
-      reg    <- matchRegistration(claims)
       _      <- checkType(jwt.getHeader)
       _      <- checkAlgorithm(jwt.getHeader)
+      _      <- checkHeaderExtensions(jwt.getHeader)
+      claims <- claimsOf(jwt)
+      reg    <- matchRegistration(claims)
     } yield UnverifiedWag(jwt, claims, reg)
 
   /** @param keys
@@ -51,8 +54,13 @@ private[wag] final class WagChecks(config: AuthorizationServerConfig, registrati
   def checkSignature(wag: UnverifiedWag, keys: VerificationKeys): SignatureCheck = {
     val candidates = candidateKeys(wag.jwt.getHeader, keys)
     if (candidates.isEmpty) SignatureCheck.NoMatchingKey
-    else if (candidates.exists(k => verifier(k).exists(v => Try(wag.jwt.verify(v)).getOrElse(false))))
-      SignatureCheck.Valid
+    // At most MaxCandidateKeys signature checks per assertion, so an assertion without `kid` cannot make the AS try
+    // every key of a large set. A WIP that signs without `kid` should publish few keys.
+    else if (
+      candidates.iterator
+        .take(WagChecks.MaxCandidateKeys)
+        .exists(k => verifier(k).exists(v => Try(wag.jwt.verify(v)).getOrElse(false)))
+    ) SignatureCheck.Valid
     else SignatureCheck.Invalid
   }
 
@@ -67,6 +75,7 @@ private[wag] final class WagChecks(config: AuthorizationServerConfig, registrati
 
     for {
       sub <- AgentId.either(Option(c.getSubject).getOrElse("")).left.map(_ => invalid("sub is missing"))
+      _   <- checkIdentifier("sub", sub)
       aud <- Option(c.getAudience).map(_.asScala.toList).getOrElse(Nil) match {
         case single :: Nil => Right(single)
         case Nil           => Left(invalid("aud is missing"))
@@ -85,15 +94,18 @@ private[wag] final class WagChecks(config: AuthorizationServerConfig, registrati
       )
       _ <- Option(c.getNotBeforeTime).map(_.toInstant) match {
         case Some(nbf) if nbf.isAfter(now.plusMillis(skew)) => Left(invalid("nbf is in the future"))
+        case Some(nbf) if !nbf.isBefore(exp)                => Left(invalid("nbf is not before exp"))
         case _                                              => Right(())
       }
       jti      <- JwtId.either(Option(c.getJWTID).getOrElse("")).left.map(_ => invalid("jti is missing"))
+      _        <- checkIdentifier("jti", jti)
       scopeStr <- stringClaim(c, "scope")
       scope    <- scopeStr match {
         case None    => Right(None)
         case Some(s) => Scope.parse(s).map(Some(_)).left.map(e => invalid(s"scope: $e"))
       }
-      nickname <- stringClaim(c, "nickname").map(_.map(Nickname.truncate))
+      // An empty nickname says nothing, and should not replace one the AS already knows.
+      nickname <- stringClaim(c, "nickname").map(_.map(Nickname.truncate).filter(_.nonEmpty))
     } yield WagClaims(wag.registration.issuer, sub, aud, exp, iat, jti, scope, nickname, c)
   }
 
@@ -128,6 +140,23 @@ private[wag] final class WagChecks(config: AuthorizationServerConfig, registrati
     Either.cond(ok, (), WagError.WrongType(found))
   }
 
+  /** No header parameter that changes how the signature is checked. `crit` names extensions this AS does not implement
+    * (RFC 7515 section 4.1.11 says to reject them), and `b64: false` (RFC 7797) is not allowed for JWTs.
+    */
+  private def checkHeaderExtensions(header: JWSHeader): Either[WagError, Unit] =
+    if (Option(header.getCriticalParams).exists(!_.isEmpty))
+      Left(WagError.Malformed("crit header parameters are not supported"))
+    else if (!header.isBase64URLEncodePayload) Left(WagError.Malformed("b64 must not be false"))
+    else Right(())
+
+  /** `sub` and `jti` are stored and logged, and are primary keys in the PostgreSQL stores: bounded, no controls. */
+  private def checkIdentifier(name: String, value: String): Either[WagError, Unit] =
+    if (value.length > WagChecks.MaxIdentifierLength)
+      Left(WagError.InvalidClaims(s"$name is longer than ${WagChecks.MaxIdentifierLength} characters"))
+    else if (value.exists(c => Character.isISOControl(c)))
+      Left(WagError.InvalidClaims(s"$name contains control characters"))
+    else Right(())
+
   private def checkAlgorithm(header: JWSHeader): Either[WagError, Unit] =
     Either.cond(
       config.allowedAlgorithms.contains(header.getAlgorithm),
@@ -141,7 +170,14 @@ private[wag] final class WagChecks(config: AuthorizationServerConfig, registrati
   private def candidateKeys(header: JWSHeader, set: VerificationKeys): List[JWK] =
     Option(JWKMatcher.forJWSHeader(header)) match {
       case None          => Nil
-      case Some(matcher) => JWKSelector(matcher).select(set).asScala.toList
+      case Some(matcher) =>
+        // forJWSHeader does not look at EC curves, so an ES384 assertion would otherwise be checked against P-256 keys,
+        // fail, and be reported as a bad signature instead of a key to fetch.
+        val curves = Option(Curve.forJWSAlgorithm(header.getAlgorithm)).map(_.asScala.toSet).getOrElse(Set.empty)
+        JWKSelector(matcher).select(set).asScala.toList.filter {
+          case ec: ECKey => curves.contains(ec.getCurve)
+          case _         => true
+        }
     }
 
   private def verifier(key: JWK): Option[JWSVerifier] =
@@ -158,4 +194,15 @@ private[wag] final class WagChecks(config: AuthorizationServerConfig, registrati
 
   private def stringClaim(c: JWTClaimsSet, name: String): Either[WagError, Option[String]] =
     Try(Option(c.getStringClaim(name))).toEither.left.map(_ => WagError.InvalidClaims(s"$name must be a string"))
+}
+
+private[wag] object WagChecks {
+
+  /** Longest `sub` or `jti` accepted. Well under PostgreSQL's limit on a B-tree index entry (about 2700 bytes), even
+    * when every character takes 2 bytes in UTF-8.
+    */
+  val MaxIdentifierLength: Int = 1024
+
+  /** Most keys one assertion's signature is checked against. */
+  val MaxCandidateKeys: Int = 8
 }

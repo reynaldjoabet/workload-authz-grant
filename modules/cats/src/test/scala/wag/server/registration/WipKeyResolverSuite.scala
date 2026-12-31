@@ -85,12 +85,15 @@ class WipKeyResolverSuite extends CatsEffectSuite {
     } yield expectToken(res)
   }
 
-  test("metadata whose issuer differs from the registered one is not used") {
+  test("metadata whose issuer differs from the registered one is not used, and the caller is not told why") {
     for {
       keys <- Ref.of[IO, JWKSet](jwks(wipKey))
       ep   <- endpointWith(platform(keys, metadataIssuer = "https://elsewhere.example"))
       res  <- wip().issueWag(agentId, asIssuer, claims = roles).flatMap(w => ep.handle(form(w)))
-    } yield assert(errorOf(res, "temporarily_unavailable").description.contains("differs"))
+    } yield {
+      val description = errorOf(res, "temporarily_unavailable").description
+      assert(!description.contains("elsewhere"), description)
+    }
   }
 
   test("a rotated key is picked up without admin action") {

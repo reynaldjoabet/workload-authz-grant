@@ -34,5 +34,26 @@ class VerificationKeysSuite extends FunSuite {
     val mixed = JWKSet(List(weak, rsaKey("strong", 2048), wipKey.toPublicJWK).asJava)
     assertEquals(VerificationKeys.dropWeak(mixed).map(kids), Right(List("strong", "key-2026-10")))
     assert(VerificationKeys.dropWeak(JWKSet(weak)).isLeft)
+    assert(VerificationKeys.dropWeak(JWKSet()).isLeft)
+  }
+
+  test("dropWeak drops encryption-only keys, strips private material, and caps key count") {
+    import com.nimbusds.jose.jwk.{KeyOperation, KeyUse}
+    import com.nimbusds.jose.jwk.gen.ECKeyGenerator
+    import com.nimbusds.jose.jwk.Curve
+    val encOnly = ECKeyGenerator(Curve.P_256).keyID("enc").keyUse(KeyUse.ENCRYPTION).generate().toPublicJWK
+    val opsOnly = ECKeyGenerator(Curve.P_256)
+      .keyID("ops")
+      .keyOperations(Set(KeyOperation.ENCRYPT).asJava)
+      .generate()
+      .toPublicJWK
+    val mixed = JWKSet(List(encOnly, opsOnly, wipKey).asJava)
+    val kept  = valid(VerificationKeys.dropWeak(mixed))
+    assertEquals(kids(kept), List("key-2026-10"))
+    assert(!kept.getKeys.asScala.exists(_.isPrivate))
+    assert(VerificationKeys.dropWeak(JWKSet(List(encOnly, opsOnly).asJava)).isLeft)
+
+    val tooMany = JWKSet(List.fill(VerificationKeys.MaxKeys + 1)(wipKey.toPublicJWK).asJava)
+    assert(VerificationKeys.dropWeak(tooMany).isLeft)
   }
 }

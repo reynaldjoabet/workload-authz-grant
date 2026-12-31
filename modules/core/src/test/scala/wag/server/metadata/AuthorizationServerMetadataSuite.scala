@@ -15,6 +15,8 @@ class AuthorizationServerMetadataSuite extends FunSuite {
     val json = writeToString(metadata)
     assert(json.contains(s""""jwks_uri":"$jwksUri""""), json)
     assert(json.contains(s""""issuer":"${config.issuer}""""), json)
+    assert(json.contains(""""response_types_supported":[]"""), json)
+    assert(json.contains(""""token_endpoint_auth_methods_supported":["none"]"""), json)
     assertEquals(readFromString[AuthorizationServerMetadata](json), metadata)
   }
 

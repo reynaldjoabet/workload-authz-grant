@@ -116,19 +116,28 @@ private final class HttpWipKeyResolver[F[_]: Async](
     }
   }
 
+  /** Fetches and records the result. Not cancelable, so that a request that gives up (e.g. its client disconnects) does
+    * not throw away a fetch the requests waiting behind it need: they would each start it again. Each HTTP request of a
+    * fetch has its own timeout, so this ends.
+    *
+    * The time recorded is when the fetch ended, so that the wait after a failure and the age of the keys are counted
+    * from then, not from before a fetch that may have taken several timeouts.
+    */
   private def fetchAndRecord(
       reg: WipRegistration,
       fetch: F[Either[String, VerificationKeys]]
   ): F[Either[String, VerificationKeys]] =
-    for {
-      now    <- Clock[F].realTimeInstant
-      result <- fetch
-      done   <- cache.modify { known =>
-        val recorded = known.recordFetch(reg, result, now)
-        (recorded.cache, recorded)
-      }
-      _ <- done.log.traverse_(write)
-    } yield done.answer
+    Async[F].uncancelable { _ =>
+      for {
+        result <- fetch
+        now    <- Clock[F].realTimeInstant
+        done   <- cache.modify { known =>
+          val recorded = known.recordFetch(reg, result, now)
+          (recorded.cache, recorded)
+        }
+        _ <- done.log.traverse_(write)
+      } yield done.answer
+    }
 
   private def write(line: KeyFetchLog): F[Unit] = line.level match {
     case KeyFetchLog.Level.Info  => logger.info(line.context)(line.message)

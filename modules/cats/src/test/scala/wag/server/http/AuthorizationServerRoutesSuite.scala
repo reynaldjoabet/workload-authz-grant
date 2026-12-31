@@ -66,7 +66,7 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
   }
 
   test("an assertion with broken Unicode still gets an OAuth error") {
-    val header    = Base64URL.encode("""{"alg":"ES256"}""")
+    val header    = Base64URL.encode(s"""{"alg":"ES256","typ":"${Wag.JwtType}"}""")
     val assertion = s"$header.${Base64URL.encode("""{"iss":"\ud800"}""")}.${Base64URL.encode("sig")}"
     for {
       routes <- app
@@ -120,7 +120,8 @@ class AuthorizationServerRoutesSuite extends CatsEffectSuite {
   }
 
   test("error_description keeps to the characters RFC 6749 allows") {
-    val assertion = s"${Base64URL.encode("""{"alg":"ES256"}""")}.${Base64URL.encode("""{"iss":"a\"b\\cé"}""")}.c2ln"
+    val header    = Base64URL.encode(s"""{"alg":"ES256","typ":"${Wag.JwtType}"}""")
+    val assertion = s"$header.${Base64URL.encode("""{"iss":"a\"b\\cé"}""")}.c2ln"
     for {
       routes <- app
       resp   <- routes.run(post(UrlForm("grant_type" -> Wag.GrantType, "assertion" -> assertion)))

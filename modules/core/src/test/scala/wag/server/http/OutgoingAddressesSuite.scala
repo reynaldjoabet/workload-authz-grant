@@ -92,6 +92,12 @@ class OutgoingAddressesSuite extends FunSuite {
     assert(!allowed(PrivateNetworksAllowed, "10.0.0.1", "169.254.169.254"))
   }
 
+  test("no resolved addresses at all is refused unless unrestricted") {
+    assert(PublicOnly.refusal("empty.example", Nil).isDefined)
+    assert(PrivateNetworksAllowed.refusal("empty.example", Nil).isDefined)
+    assert(Unrestricted.refusal("empty.example", Nil).isEmpty)
+  }
+
   test("the message names the host, not the address") {
     val message = PublicOnly.refusal("keys.example", List(InetAddress.getByName("10.1.2.3"))).getOrElse("")
     assert(message.startsWith("keys.example ") && !message.contains("10.1.2.3"), message)

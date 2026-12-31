@@ -13,7 +13,8 @@ private[wag] final case class UsedJwtIds(until: Map[(RegistrationId, JwtId), Ins
 
   /** Records a use, and says whether it is the first one. */
   def use(registration: RegistrationId, jti: JwtId, acceptedUntil: Instant, now: Instant): (UsedJwtIds, Boolean) = {
-    val sweep = !now.isBefore(nextSweep)
+    // Sweep at most once a second, and also if the clock jumped back past the scheduled sweep.
+    val sweep = !now.isBefore(nextSweep) || nextSweep.isAfter(now.plusSeconds(1))
     val live  = if (sweep) until.filter { case (_, end) => end.isAfter(now) } else until
     val next  = if (sweep) now.plusSeconds(1) else nextSweep
     val key   = (registration, jti)

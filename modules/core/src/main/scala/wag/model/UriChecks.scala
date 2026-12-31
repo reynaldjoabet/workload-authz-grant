@@ -31,8 +31,12 @@ object UriChecks {
 
   private def parse(value: String): Option[URI] = Try(URI(value)).toOption
 
+  /** https, a host, no user name or password (RFC 9110 section 4.2.4), a port if any between 1 and 65535, and no
+    * fragment.
+    */
   private def hasHttpsAndHost(u: URI): Boolean =
-    "https".equals(u.getScheme) && u.getHost != null && u.getHost.nonEmpty && u.getRawFragment == null
+    "https".equals(u.getScheme) && u.getHost != null && u.getHost.nonEmpty && u.getRawUserInfo == null &&
+      (u.getPort == -1 || (u.getPort >= 1 && u.getPort <= 65535)) && u.getRawFragment == null
 
   private def httpsUrlCode(value: Expr[String])(using Quotes): Expr[Boolean] =
     value.value.fold('{ isHttpsUrl($value) })(v => Expr(isHttpsUrl(v)))

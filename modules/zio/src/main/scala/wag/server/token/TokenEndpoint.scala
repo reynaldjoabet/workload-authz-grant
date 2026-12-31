@@ -6,7 +6,7 @@ import wag.server.AuthorizationServerConfig
 import wag.server.agent.AgentDirectory
 import wag.server.policy.AuthorizationPolicy
 import wag.server.registration.{WipKeyResolver, WipRegistrations}
-import wag.server.validation.{ReplayGuard, WagValidator}
+import wag.server.validation.{ReplayGuard, WagError, WagValidator}
 
 /** Handles `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` token requests that carry a WAG (section 5).
   *
@@ -24,18 +24,20 @@ final class TokenEndpoint(
   def handle(form: Map[String, List[String]]): IO[OAuthError, TokenResponse] =
     ZIO.fromEither(TokenRequest.fromForm(form)).flatMap(handle)
 
-  def handle(request: TokenRequest): IO[OAuthError, TokenResponse] =
+  def handle(request: TokenRequest): IO[OAuthError, TokenResponse] = {
+    def fromWagError(e: WagError): OAuthError = OAuthError.fromWagError(e, config.errorUri, Some(config.retryAfter))
     for {
-      _   <- ZIO.fromEither(TokenRequestRules.checkResource(config, request))
-      wag <- validator
-        .validate(request.assertion)
-        .mapError(OAuthError.fromWagError(_, config.errorUri, Some(config.retryAfter)))
+      _         <- ZIO.fromEither(TokenRequestRules.checkResource(config, request))
+      wag       <- validator.authenticate(request.assertion).mapError(fromWagError)
       requested <- ZIO.fromEither(TokenRequestRules.requestedScope(wag.claims, request.scope))
       access    <- policy
         .decide(wag, request.resource, requested)
         .mapError(OAuthError.fromPolicyDenial(_, wag.agent, config.errorUri))
+      // Only an Agent that policy grants something is recorded, and counts towards maxAgents.
+      _      <- validator.admit(wag).mapError(fromWagError)
       issued <- tokens.issue(wag, access)
     } yield TokenResponse.from(issued)
+  }
 }
 
 object TokenEndpoint {

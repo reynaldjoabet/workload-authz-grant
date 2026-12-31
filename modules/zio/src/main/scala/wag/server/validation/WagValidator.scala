@@ -4,7 +4,7 @@ import zio.{Clock, IO, URLayer, ZIO, ZLayer}
 
 import wag.model.Assertion
 import wag.server.AuthorizationServerConfig
-import wag.server.agent.AgentDirectory
+import wag.server.agent.{AgentDirectory, AgentKey, AgentRecord}
 import wag.server.registration.{WipKeyResolver, WipRegistrations}
 
 /** Checks a WAG the way an AS must (section 5.1 and section 6.1). */
@@ -18,20 +18,37 @@ final class WagValidator(
 
   private val checks = WagChecks(config, registrations)
 
+  /** [[authenticate]], then [[admit]]: every check of section 5.1 and section 6.1. */
   def validate(assertion: Assertion): IO[WagError, ValidatedWag] =
+    authenticate(assertion).tap(admit)
+
+  /** Everything but the Agent directory: the signature, the claims and single use of the `jti`.
+    *
+    * The time is read after the keys are found, which may take a fetch: a WAG that expires meanwhile is refused.
+    */
+  def authenticate(assertion: Assertion): IO[WagError, ValidatedWag] =
     for {
-      now        <- Clock.instant
       unverified <- ZIO.fromEither(checks.beforeSignature(assertion))
       reg = unverified.registration
       _      <- verifySignature(unverified)
+      now    <- Clock.instant
       claims <- ZIO.fromEither(checks.checkClaims(unverified, now))
       _      <- ZIO
         .fail(WagError.Replayed)
         .unlessZIO(replay.firstUse(reg.id, claims.jwtId, checks.acceptedUntil(claims), now))
-      record <- agents
-        .accept(reg, claims.subject, claims.nickname, now)
+    } yield ValidatedWag(reg, AgentKey(reg.id, claims.subject), claims)
+
+  /** Records the Agent, or refuses it if its registration accepts no more new Agents (section 10).
+    *
+    * The token endpoint calls this only once policy has granted the Agent something, so that Agents with no permission
+    * here do not use up the registration's `maxAgents`.
+    */
+  def admit(wag: ValidatedWag): IO[WagError, AgentRecord] =
+    Clock.instant.flatMap { now =>
+      agents
+        .accept(wag.registration, wag.claims.subject, wag.claims.nickname, now)
         .mapError(limit => WagError.AgentLimitReached(limit.registration))
-    } yield ValidatedWag(reg, record.key, claims)
+    }
 
   /** Only keys of the matched registration's issuer are used (section 6.1). If no key matches, the WIP may have rotated
     * keys: refresh once and try again.

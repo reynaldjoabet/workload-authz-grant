@@ -9,10 +9,12 @@ import wag.model.*
 /** The documents a WIP publishes: where they are, and what they must say to be believed (section 6.1). */
 private[wag] object WipKeyDocuments {
 
-  /** RFC 8414 section 3: the well-known segment goes between the host and the issuer's path. */
+  /** RFC 8414 section 3: the well-known segment goes between the host and the issuer's path, from which "any
+    * terminating '/' MUST be removed".
+    */
   def rfc8414MetadataUrl(issuer: IssuerId): HttpsUrl = {
     val uri  = URI(issuer)
-    val path = Option(uri.getRawPath).filterNot(p => p.isEmpty || p == "/").getOrElse("")
+    val path = Option(uri.getRawPath).getOrElse("").reverse.dropWhile(_ == '/').reverse
     // An IssuerId is an https URL without query or fragment, so adding to its path keeps it an HttpsUrl.
     HttpsUrl.assume(s"https://${uri.getRawAuthority}/.well-known/oauth-authorization-server$path")
   }

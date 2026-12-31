@@ -74,8 +74,18 @@ type Nickname = Nickname.T
 object Nickname extends RefinedSubtype[String, MaxLength[64]] {
   given CanEqual[T, T] = CanEqual.derived
 
-  /** Recipients MAY truncate an over-long nickname. */
-  def truncate(value: String): Nickname = assume(value.take(64))
+  /** Recipients MAY truncate an over-long nickname. Control characters are dropped, since the nickname is shown and
+    * logged, and PostgreSQL refuses NUL in text. A surrogate pair is never cut in half, which would leave a string that
+    * cannot be written as UTF-8.
+    */
+  def truncate(value: String): Nickname = {
+    val clean = value.filterNot(c => Character.isISOControl(c))
+    val cut   =
+      if (clean.length <= 64) clean
+      else if (Character.isHighSurrogate(clean.charAt(63))) clean.take(63)
+      else clean.take(64)
+    assume(cut)
+  }
 }
 
 /** One OAuth scope, such as `tickets:read`. RFC 6749 section 3.3 calls it a `scope-token`:

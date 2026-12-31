@@ -51,8 +51,8 @@ private[wag] final class WagSigner(
     val byLifetime = now.plusMillis(lifetime.toMillis)
     val expiresAt  = notAfter.filter(_.isBefore(byLifetime)).getOrElse(byLifetime)
     if (clash.nonEmpty) Left(WagIssuanceError.ReservedClaims(clash))
-    // JWT times are whole seconds here, so compare what will be written.
-    else if (notAfter.exists(_.getEpochSecond <= now.getEpochSecond)) Left(WagIssuanceError.NoTimeLeft(expiresAt))
+    // JWT times are whole seconds here, so compare what will be written: exp must be after iat, or no AS accepts it.
+    else if (expiresAt.getEpochSecond <= now.getEpochSecond) Left(WagIssuanceError.NoTimeLeft(expiresAt))
     else {
       val base = JWTClaimsSet
         .Builder()

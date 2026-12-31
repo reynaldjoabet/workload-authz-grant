@@ -8,7 +8,7 @@ import wag.server.AuthorizationServerConfig
 import wag.server.agent.AgentDirectory
 import wag.server.policy.AuthorizationPolicy
 import wag.server.registration.{WipKeyResolver, WipRegistrations}
-import wag.server.validation.{ReplayGuard, WagValidator}
+import wag.server.validation.{ReplayGuard, WagError, WagValidator}
 
 /** Handles `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` token requests that carry a WAG (section 5).
   *
@@ -29,13 +29,15 @@ final class TokenEndpoint[F[_]: Sync](
     TokenRequest.fromForm(form).fold(e => e.asLeft[TokenResponse].pure[F], handle)
 
   def handle(request: TokenRequest): F[Either[OAuthError, TokenResponse]] = {
-    val flow: Result[TokenResponse] = for {
-      _   <- EitherT.fromEither[F](TokenRequestRules.checkResource(config, request))
-      wag <- EitherT(validator.validate(request.assertion))
-        .leftMap(OAuthError.fromWagError(_, config.errorUri, Some(config.retryAfter)))
+    def fromWagError(e: WagError): OAuthError = OAuthError.fromWagError(e, config.errorUri, Some(config.retryAfter))
+    val flow: Result[TokenResponse]           = for {
+      _         <- EitherT.fromEither[F](TokenRequestRules.checkResource(config, request))
+      wag       <- EitherT(validator.authenticate(request.assertion)).leftMap(fromWagError)
       requested <- EitherT.fromEither[F](TokenRequestRules.requestedScope(wag.claims, request.scope))
       access    <- EitherT(policy.decide(wag, request.resource, requested))
         .leftMap(OAuthError.fromPolicyDenial(_, wag.agent, config.errorUri))
+      // Only an Agent that policy grants something is recorded, and counts towards maxAgents.
+      _      <- EitherT(validator.admit(wag)).leftMap(fromWagError)
       issued <- EitherT.liftF(tokens.issue(wag, access))
     } yield TokenResponse.from(issued)
     flow.value

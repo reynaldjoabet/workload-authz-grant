@@ -98,20 +98,28 @@ private final class HttpWipKeyResolver(
     keys.mapError(WagError.KeysUnavailable(_))
   }
 
+  /** Fetches and records the result, on a fiber of its own: a request that gives up (e.g. its client disconnects) stops
+    * waiting, but the fetch goes on and its result is recorded for the requests behind it. (Not `uninterruptible`,
+    * which would also stop the HTTP timeouts from interrupting the request.) Each HTTP request of a fetch has its own
+    * timeout, so the fiber ends.
+    *
+    * The time recorded is when the fetch ended, so that the wait after a failure and the age of the keys are counted
+    * from then, not from before a fetch that may have taken several timeouts.
+    */
   private def fetchAndRecord(
       reg: WipRegistration,
       fetch: IO[String, VerificationKeys]
   ): IO[String, VerificationKeys] =
-    for {
-      now    <- Clock.instant
+    (for {
       result <- fetch.either
+      now    <- Clock.instant
       done   <- cache.modify { known =>
         val recorded = known.recordFetch(reg, result, now)
         (recorded, recorded.cache)
       }
       _    <- ZIO.foreachDiscard(done.log)(write)
       keys <- ZIO.fromEither(done.answer)
-    } yield keys
+    } yield keys).forkDaemon.flatMap(_.join)
 
   private def write(line: KeyFetchLog): UIO[Unit] =
     ZIO.logAnnotate(line.context.map(LogAnnotation(_, _)).toSet) {

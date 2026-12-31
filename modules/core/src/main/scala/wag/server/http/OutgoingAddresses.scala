@@ -25,12 +25,14 @@ enum OutgoingAddresses derives CanEqual {
   case Unrestricted
 
   /** Why `host`, which resolves to `addresses`, may not be called; None if it may. One refused address is enough: which
-    * of them a connection would use is not known here.
+    * of them a connection would use is not known here. No address at all is refused too, so that a resolver that
+    * returns nothing never counts as a pass.
     */
   def refusal(host: String, addresses: Iterable[InetAddress]): Option[String] = {
     val kinds = addresses.map(AddressKind.of).toSet
     this match {
       case Unrestricted                              => None
+      case _ if kinds.isEmpty                        => Some(s"$host resolves to no address")
       case _ if kinds.contains(AddressKind.Reserved) =>
         Some(s"$host resolves to a loopback, link-local or reserved address, which is never called")
       case PublicOnly if kinds.contains(AddressKind.Private) =>

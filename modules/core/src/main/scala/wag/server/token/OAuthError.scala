@@ -55,10 +55,12 @@ object OAuthError {
         OAuthError(OAuthErrorCode.InvalidGrant, s"${Admin}assertion matches several registrations for $iss", errorUri)
       case AgentLimitReached(reg) =>
         OAuthError(OAuthErrorCode.InvalidGrant, s"${Admin}registration $reg accepts no more new Agents", errorUri)
-      case KeysUnavailable(reason) =>
+      case KeysUnavailable(_) =>
+        // The reason names URLs and network errors of the AS's own fetches. The resolver logs it; the caller, who need
+        // not be the Platform, is only told to come back.
         OAuthError(
           OAuthErrorCode.TemporarilyUnavailable,
-          s"keys of the Workload Identity Provider unavailable: $reason",
+          "keys of the Workload Identity Provider are unavailable, try again later",
           None,
           503,
           retryAfter

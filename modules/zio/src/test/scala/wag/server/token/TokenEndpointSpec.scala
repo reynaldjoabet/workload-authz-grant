@@ -174,6 +174,17 @@ object TokenEndpointSpec extends ZIOSpecDefault {
       } yield assertTrue(a.scope == both, a2.scope == both) && failsWith(b, "invalid_grant", "no more new Agents")
     }.provide(
       endpoint(registrations = WipRegistrations.unsafe(acmeRegistration.copy(maxAgents = Some(AgentLimit(1)))))
+    ),
+    test("an unauthorized agent does not use up a registration's maxAgents") {
+      for {
+        denied <- issue(
+          wip().issueWag(AgentId("agent/no-role"), asIssuer, claims = Map(ClaimName("roles") -> List("other")))
+        )
+          .flatMap(w => handle(form(w)).either)
+        allowed <- trade(AgentId("agent/allowed"))
+      } yield failsWith(denied, "invalid_grant") && assertTrue(allowed.scope == both)
+    }.provide(
+      endpoint(registrations = WipRegistrations.unsafe(acmeRegistration.copy(maxAgents = Some(AgentLimit(1)))))
     )
   )
 

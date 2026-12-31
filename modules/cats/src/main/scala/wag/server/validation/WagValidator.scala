@@ -6,7 +6,7 @@ import cats.syntax.all.*
 
 import wag.model.*
 import wag.server.AuthorizationServerConfig
-import wag.server.agent.AgentDirectory
+import wag.server.agent.{AgentDirectory, AgentKey, AgentRecord}
 import wag.server.registration.{WipKeyResolver, WipRegistrations}
 
 /** Checks a WAG the way an AS must (section 5.1 and section 6.1). */
@@ -22,21 +22,39 @@ final class WagValidator[F[_]: Sync](
 
   private val checks = WagChecks(config, registrations)
 
-  def validate(assertion: Assertion): F[Either[WagError, ValidatedWag]] = {
+  /** [[authenticate]], then [[admit]]: every check of section 5.1 and section 6.1. */
+  def validate(assertion: Assertion): F[Either[WagError, ValidatedWag]] =
+    EitherT(authenticate(assertion)).flatMap(wag => EitherT(admit(wag)).as(wag)).value
+
+  /** Everything but the Agent directory: the signature, the claims and single use of the `jti`.
+    *
+    * The time is read after the keys are found, which may take a fetch: a WAG that expires meanwhile is refused.
+    */
+  def authenticate(assertion: Assertion): F[Either[WagError, ValidatedWag]] = {
     val validated: Result[ValidatedWag] = for {
-      now        <- EitherT.liftF(Clock[F].realTimeInstant)
       unverified <- EitherT.fromEither[F](checks.beforeSignature(assertion))
       reg = unverified.registration
       _      <- verifySignature(unverified)
+      now    <- EitherT.liftF(Clock[F].realTimeInstant)
       claims <- EitherT.fromEither[F](checks.checkClaims(unverified, now))
       _      <- EitherT(replay.firstUse(reg.id, claims.jwtId, checks.acceptedUntil(claims), now).map { fresh =>
         Either.cond(fresh, (), WagError.Replayed)
       })
-      record <- EitherT(agents.accept(reg, claims.subject, claims.nickname, now))
-        .leftMap(limit => WagError.AgentLimitReached(limit.registration))
-    } yield ValidatedWag(reg, record.key, claims)
+    } yield ValidatedWag(reg, AgentKey(reg.id, claims.subject), claims)
     validated.value
   }
+
+  /** Records the Agent, or refuses it if its registration accepts no more new Agents (section 10).
+    *
+    * The token endpoint calls this only once policy has granted the Agent something, so that Agents with no permission
+    * here do not use up the registration's `maxAgents`.
+    */
+  def admit(wag: ValidatedWag): F[Either[WagError, AgentRecord]] =
+    Clock[F].realTimeInstant.flatMap { now =>
+      EitherT(agents.accept(wag.registration, wag.claims.subject, wag.claims.nickname, now))
+        .leftMap(limit => WagError.AgentLimitReached(limit.registration): WagError)
+        .value
+    }
 
   /** Only keys of the matched registration's issuer are used (section 6.1). If no key matches, the WIP may have rotated
     * keys: refresh once and try again.

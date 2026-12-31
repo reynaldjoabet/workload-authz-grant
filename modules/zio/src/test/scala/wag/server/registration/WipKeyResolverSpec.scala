@@ -90,9 +90,16 @@ object WipKeyResolverSpec extends ZIOSpecDefault {
     test("OIDC discovery is used when there is no RFC 8414 metadata") {
       platform(documents = metadata(oidcOnly = true)) *> trade().map(t => assertTrue(t.scope.nonEmpty))
     }.provide(env()),
-    test("metadata whose issuer differs from the registered one is not used") {
-      platform(documents = metadata(issuer = "https://elsewhere.example")) *>
-        trade().either.map(failsWith(_, "temporarily_unavailable", "differs"))
+    test("metadata whose issuer differs from the registered one is not used, and the caller is not told why") {
+      for {
+        _        <- platform(documents = metadata(issuer = "https://elsewhere.example"))
+        traded   <- trade().either
+        resolved <- keysOf(byMetadata)
+      } yield failsWith(traded, "temporarily_unavailable") &&
+        assertTrue(
+          reasonOf(resolved).contains("differs"),
+          !traded.left.toOption.exists(_.description.contains("elsewhere"))
+        )
     }.provide(env())
   )
 

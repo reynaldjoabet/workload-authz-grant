@@ -16,6 +16,9 @@ class RefinedTypesSuite extends FunSuite {
     assert(IssuerId.either("http://acme.example").isLeft)
     assert(IssuerId.either("https://acme.example?x=1").isLeft)
     assert(IssuerId.either("https://acme.example#f").isLeft)
+    assert(IssuerId.either("https://user:pass@acme.example").isLeft)
+    assert(IssuerId.either("https://acme.example:0").isLeft)
+    assert(IssuerId.either("https://acme.example:99999").isLeft)
     assert(IssuerId.either("acme").isLeft)
   }
 
@@ -27,6 +30,10 @@ class RefinedTypesSuite extends FunSuite {
     assert(Assertion.either("aGVhZGVy.Y2xhaW1z.").isLeft) // unsigned
     assert(Nickname.either("x" * 65).isLeft)
     assertEquals((Nickname.truncate("x" * 100).value: String).length, 64)
+    assertEquals(Nickname.truncate("a\u0000b\nc").value: String, "abc")
+    // A 2-char emoji straddling index 63-64 is not split in half.
+    val withEmoji = "a" * 63 + "\uD83E\uDD16"
+    assertEquals(Nickname.truncate(withEmoji).value: String, "a" * 63)
     assert(Scope.either("tickets:read").isRight)
     assert(Scope.either("two words").isLeft)
     assert(Scope.either("quote\"").isLeft)
