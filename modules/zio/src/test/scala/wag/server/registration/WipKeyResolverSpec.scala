@@ -6,7 +6,7 @@ import scala.jdk.CollectionConverters.*
 import zio.http.{Body, Client, Handler, Headers, Method, Response, Routes, Status, TestClient, handler}
 import zio.stream.ZStream
 import zio.test.{Spec, TestClock, ZIOSpecDefault, ZTestLogger, assertTrue}
-import zio.{Duration, LogLevel, Promise, Ref, ULayer, ZIO, ZLayer, durationInt}
+import zio.{Duration, Exit, LogLevel, Promise, Ref, Scope, ULayer, ZIO, ZLayer, durationInt}
 
 import wag.model.*
 import wag.server.token.TokenEndpoint
@@ -170,6 +170,21 @@ object WipKeyResolverSpec extends ZIOSpecDefault {
         result <- second.join
         count  <- server.requests
       } yield assertTrue(result.isRight, count == 1)
+    }.provide(env()),
+    test("a fetch still running when the layer is released is stopped") {
+      for {
+        started <- Promise.make[Nothing, Unit]
+        stopped <- Promise.make[Nothing, Unit]
+        client  <- ZIO.service[TestClient]
+        _       <- client.setFallbackHandler(_ => (started.succeed(()) *> ZIO.never).onInterrupt(stopped.succeed(())))
+        fetches <- Scope.make
+        built   <- (ZLayer.succeed(WipKeyFetchConfig.Default) >>> WipKeyResolver.http).build(fetches)
+        caller  <- built.get[WipKeyResolver].keysFor(byUrl).fork
+        _       <- started.await
+        _       <- fetches.close(Exit.unit)
+        _       <- stopped.await
+        result  <- caller.await
+      } yield assertTrue(result.isFailure)
     }.provide(env()),
     test("the timeout does not wait for the client to clean up") {
       for {

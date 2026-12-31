@@ -77,6 +77,6 @@ private[wag] final class CommonHttpClient(client: Client) {
   private def read(call: String, maxBodyBytes: ByteLimit, response: Response): IO[String | Throwable, String] =
     response.body.asStream.take(maxBodyBytes + 1L).runCollect.flatMap { bytes =>
       if (bytes.length > maxBodyBytes) ZIO.fail(s"$call: response too large")
-      else ZIO.succeed(String(bytes.toArray, UTF_8))
+      else ZIO.succeed(bytes.asString(UTF_8))
     }
 }

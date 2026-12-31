@@ -2,7 +2,7 @@ package wag.server.registration
 
 import scala.concurrent.duration.FiniteDuration
 import zio.http.Client
-import zio.{Clock, IO, LogAnnotation, Ref, Semaphore, UIO, ULayer, URLayer, ZIO, ZLayer}
+import zio.{Clock, IO, LogAnnotation, Ref, Scope, Semaphore, UIO, ULayer, URLayer, ZIO, ZLayer}
 
 import wag.model.*
 import wag.server.http.CommonHttpClient
@@ -51,14 +51,17 @@ object WipKeyResolver {
     * Logs with the registration and issuer as annotations: a failed fetch (ERROR if no keys are left to use, WARN if
     * recent ones still are), weak keys dropped from a fetched set (WARN), and the first fetch that works again (INFO).
     * It logs once per fetch, so no more often than `minRefreshInterval`.
+    *
+    * Fetches still running when the layer is released are stopped, before the client they use is closed.
     */
-  val http: URLayer[Client & WipKeyFetchConfig, WipKeyResolver] = ZLayer {
+  val http: URLayer[Client & WipKeyFetchConfig, WipKeyResolver] = ZLayer.scoped {
     for {
+      scope  <- ZIO.scope
       client <- ZIO.service[Client]
       config <- ZIO.service[WipKeyFetchConfig]
       cache  <- Ref.make(WipKeyCache.empty(config))
       locks  <- Ref.make(Map.empty[RegistrationId, Semaphore])
-    } yield HttpWipKeyResolver(CommonHttpClient(client), cache, locks, config)
+    } yield HttpWipKeyResolver(CommonHttpClient(client), cache, locks, config, scope)
   }
 }
 
@@ -66,7 +69,8 @@ private final class HttpWipKeyResolver(
     http: CommonHttpClient,
     cache: Ref[WipKeyCache],
     locks: Ref[Map[RegistrationId, Semaphore]],
-    config: WipKeyFetchConfig
+    config: WipKeyFetchConfig,
+    scope: Scope
 ) extends WipKeyResolver {
 
   def keysFor(reg: WipRegistration): IO[WagError.KeysUnavailable, VerificationKeys] =
@@ -89,7 +93,9 @@ private final class HttpWipKeyResolver(
 
     def fetchedWith(fetch: IO[String, VerificationKeys]): IO[String, VerificationKeys] =
       // The worker holds the permit until it records the result, even if the caller stops waiting.
-      cachedOr(lockFor(reg.id).flatMap(_.withPermit(cachedOr(fetchAndRecord(reg, fetch))).forkDaemon.flatMap(_.join)))
+      cachedOr(
+        lockFor(reg.id).flatMap(_.withPermit(cachedOr(fetchAndRecord(reg, fetch))).forkIn(scope).flatMap(_.join))
+      )
 
     val keys = reg.keySource match {
       case KeySource.Jwks(set)      => ZIO.succeed(set)
@@ -102,7 +108,7 @@ private final class HttpWipKeyResolver(
   /** Fetches and records the result, on a fiber of its own: a request that gives up (e.g. its client disconnects) stops
     * waiting, but the fetch goes on and its result is recorded for the requests behind it. (Not `uninterruptible`,
     * which would also stop the HTTP timeouts from interrupting the request.) Each HTTP request of a fetch has its own
-    * timeout, so the fiber ends.
+    * timeout, so the fiber ends; it also ends with the layer.
     *
     * The time recorded is when the fetch ended, so that the wait after a failure and the age of the keys are counted
     * from then, not from before a fetch that may have taken several timeouts.
@@ -132,9 +138,15 @@ private final class HttpWipKeyResolver(
     }
 
   private def lockFor(id: RegistrationId): UIO[Semaphore] =
-    Semaphore
-      .make(1)
-      .flatMap(fresh => locks.modify(all => all.get(id).fold((fresh, all.updated(id, fresh)))(s => (s, all))))
+    locks.get.flatMap {
+      _.get(id) match {
+        case Some(existing) => ZIO.succeed(existing)
+        case None           =>
+          Semaphore
+            .make(1)
+            .flatMap(fresh => locks.modify(all => all.get(id).fold((fresh, all.updated(id, fresh)))(s => (s, all))))
+      }
+    }
 
   private def fetchThroughMetadata(reg: WipRegistration): IO[String, VerificationKeys] =
     for {

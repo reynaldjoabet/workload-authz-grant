@@ -146,7 +146,15 @@ private final class HttpWipKeyResolver[F[_]: Async](
   }
 
   private def lockFor(id: RegistrationId): F[Mutex[F]] =
-    Mutex[F].flatMap(fresh => locks.modify(all => all.get(id).fold((all.updated(id, fresh), fresh))(m => (all, m))))
+    locks.get.flatMap {
+      _.get(id) match {
+        case Some(existing) => existing.pure[F]
+        case None           =>
+          Mutex[F].flatMap(fresh =>
+            locks.modify(all => all.get(id).fold((all.updated(id, fresh), fresh))(m => (all, m)))
+          )
+      }
+    }
 
   private def fetchThroughMetadata(reg: WipRegistration): F[Either[String, VerificationKeys]] =
     (for {

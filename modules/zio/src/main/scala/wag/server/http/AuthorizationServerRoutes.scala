@@ -50,7 +50,7 @@ object AuthorizationServerRoutes {
           .when(bytes.length > maxBodyBytes)
         charset = request.header(Header.ContentType).flatMap(_.charset).getOrElse(UTF_8)
         form <- ZIO
-          .fromOption(FormBody.decode(String(bytes.toArray, charset), charset))
+          .fromOption(FormBody.decode(bytes.asString(charset), charset))
           .orElseFail(OAuthError.invalidRequest("body is not a valid form"))
       } yield form
 
