@@ -79,6 +79,7 @@ lazy val zio = (project in file("modules/zio"))
     name := "workload-authz-grant-zio",
     libraryDependencies ++= Seq(
       zioCore,
+      zioStreams,
       zioHttp,
       magnumZio      % Optional,
       quillJdbcZio   % Optional,

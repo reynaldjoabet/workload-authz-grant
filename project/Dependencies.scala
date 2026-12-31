@@ -4,21 +4,21 @@ object Dependencies {
   private object Version {
     val munit           = "1.3.7"
     val munitCatsEffect = "2.2.1"
-    val catsEffect      = "3.7.1"
+    val catsEffect      = "3.7.2"
     val http4s          = "0.23.39"
     val jsoniter        = "2.45.0"
     val nimbusJoseJwt   = "10.11.1"
     val iron            = "3.4.1"
     val log4cats        = "2.8.0"
-    val zio             = "2.1.28"
+    val zio             = "2.2.0"
     val zioHttp         = "3.12.1"
-    val doobie          = "1.0.0-RC13" // the one iron-doobie is built for
+    val doobie          = "1.0.0-RC14"
     val skunk           = "2.0.0-RC3"
     val magnum          = "2.0.0"
     val quill           = "4.9.0"
     val postgresql      = "42.7.15"
     val testcontainers  = "2.0.5"
-    val authlete        = "4.55"       // WAG needs 4.54 or later
+    val authlete        = "4.55" // WAG needs 4.54 or later
   }
 
   lazy val munit           = "org.scalameta" %% "munit"             % Version.munit
@@ -28,7 +28,10 @@ object Dependencies {
   lazy val http4sDsl    = "org.http4s"    %% "http4s-dsl"    % Version.http4s
   lazy val http4sClient = "org.http4s"    %% "http4s-client" % Version.http4s
 
-  lazy val zioCore        = "dev.zio" %% "zio"              % Version.zio
+  lazy val zioCore = "dev.zio" %% "zio" % Version.zio
+  // Named here to keep it at ZIO's version: zio-http alone brings an older one, which the tests would not show, because
+  // zio-test brings the right one.
+  lazy val zioStreams     = "dev.zio" %% "zio-streams"      % Version.zio
   lazy val zioTest        = "dev.zio" %% "zio-test"         % Version.zio
   lazy val zioTestSbt     = "dev.zio" %% "zio-test-sbt"     % Version.zio
   lazy val zioHttp        = "dev.zio" %% "zio-http"         % Version.zioHttp
