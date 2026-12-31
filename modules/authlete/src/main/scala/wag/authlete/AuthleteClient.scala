@@ -69,12 +69,10 @@ object AuthleteClient {
   /** '''Do not provide `Client.default`:''' it accepts any TLS certificate, so anyone on the network path could read
     * the service's access token and answer in Authlete's place. Use a client that checks them, as in the README.
     */
-  val http: URLayer[Client & AuthleteConfig, AuthleteClient] = ZLayer {
-    for {
-      client <- ZIO.service[Client]
-      config <- ZIO.service[AuthleteConfig]
-    } yield HttpAuthleteClient(CommonHttpClient(client), config)
-  }
+  val http: URLayer[Client & AuthleteConfig, AuthleteClient] =
+    ZLayer.fromFunction((client: Client, config: AuthleteConfig) =>
+      HttpAuthleteClient(CommonHttpClient(client), config)
+    )
 }
 
 private final class HttpAuthleteClient(http: CommonHttpClient, config: AuthleteConfig) extends AuthleteClient {

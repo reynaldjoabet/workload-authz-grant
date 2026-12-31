@@ -213,7 +213,17 @@ object TokenRequestHandlerSpec extends ZIOSpecDefault {
         override def jwtBearer(r: TokenResponse, h: Headers): IO[AuthleteError, Option[Response]] =
           ZIO.die(RuntimeException("secret crash"))
       }
-      run(crashing)(action("JWT_BEARER")).map(r => assertTrue(r.status == 500, !r.body.contains("secret")))
+      for {
+        r     <- run(crashing)(action("JWT_BEARER"))
+        lines <- ZTestLogger.logOutput
+        causes = lines.map(_.cause).filter(_.isDie)
+      } yield assertTrue(
+        r.status == 500,
+        !r.body.contains("secret"),
+        // Logged once, with the trace of the fiber that crashed.
+        causes.sizeIs == 1,
+        causes.forall(_.traces.exists(!_.isEmpty))
+      )
     }
   )
 

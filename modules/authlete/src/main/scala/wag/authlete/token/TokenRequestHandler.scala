@@ -4,7 +4,7 @@ import com.authlete.common.dto.TokenFailRequest.Reason
 import com.authlete.common.dto.{ApiResponse, TokenRequest, TokenResponse}
 import com.authlete.common.dto.{TokenFailRequest, TokenFailResponse, TokenIssueRequest, TokenIssueResponse}
 import zio.http.{Body, Header, Headers, Response, Status}
-import zio.{Cause, IO, UIO, URLayer, ZIO, ZLayer}
+import zio.{IO, UIO, URLayer, ZIO, ZLayer}
 
 import wag.authlete.model.WagTokenResponse
 import wag.authlete.{AuthleteApi, AuthleteClient, AuthleteError}
@@ -37,10 +37,9 @@ final class TokenRequestHandler(client: AuthleteClient, spi: TokenRequestHandler
         (ZIO.logError("Token request failed: no usable answer from Authlete") @@
           LogContext.kv("api" -> e.api.path, "reason" -> e.reason)).as(ServerError)
       }
-      .catchAllDefect { e =>
-        // Unexpected error.
-        ZIO.logErrorCause("Unexpected error in TokenRequestHandler", Cause.die(e)).as(ServerError)
-      }
+      // Unexpected error. The whole cause is logged, with the ZIO trace and anything else that went wrong.
+      .tapDefect(ZIO.logErrorCause("Unexpected error in TokenRequestHandler", _))
+      .catchAllDefect(_ => ZIO.succeed(ServerError))
 
   /** Process the parameters of the token request. */
   private def process(params: TokenRequestParams, options: TokenRequestOptions): IO[AuthleteError, Response] =
