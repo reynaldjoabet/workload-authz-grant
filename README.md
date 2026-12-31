@@ -302,6 +302,7 @@ modules/core/src/main/scala/wag/
     │   └── KnownAgents.scala          accepted on first assertion, optional cap
     ├── validation/                    sections 5.1 and 6.1: checking a WAG
     │   ├── WagChecks.scala            typ, iss, signature, aud, exp, iat, jti, scope
+    │   ├── SignatureVerifiedWag.scala a WAG whose signature was checked, but not its claims
     │   ├── WagClaims.scala            the checked claims and ValidatedWag
     │   ├── WagError.scala             why a WAG was rejected
     │   └── UsedJwtIds.scala           which jti values were used
@@ -387,6 +388,12 @@ The draft leaves these to the implementation. Each one is configurable or replac
   less than an hour ago while the WIP is down (`maxStale`), and waits 30 seconds after a failure
   before asking again (`minRefreshInterval`). Requests that find the keys out of date share one
   fetch.
+- **Too many token requests at once:** a token endpoint answers at most 256 at the same time
+  (`maxTokenRequests` in `AuthorizationServerConfig`). One more gets `temporarily_unavailable` (503) with
+  `Retry-After: 1` at once, instead of waiting in a queue. It is refused before its `jti` is used up, so the
+  same WAG can be sent again. A request counts once its signature is verified: callers without a valid WAG, and
+  a WIP that is slow to give its keys, can't use up the places. 256 is a starting value, not a measured one: set
+  it from a load test, with the size of your connection pool in mind.
 - **Where keys are fetched from:** the WIP's metadata names its `jwks_uri`, so a hostile WIP could
   point the fetch at your own network or the cloud's metadata service. Give `WipKeyResolver.http` a
   client that refuses such addresses: on ZIO one built with

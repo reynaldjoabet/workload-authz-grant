@@ -27,16 +27,28 @@ final class WagValidator(
     * The time is read after the keys are found, which may take a fetch: a WAG that expires meanwhile is refused.
     */
   def authenticate(assertion: Assertion): IO[WagError, ValidatedWag] =
+    verifySignature(assertion).flatMap(acceptClaims)
+
+  /** The first half of [[authenticate]]. It may wait for a key fetch, and it changes nothing: the same assertion can be
+    * checked again.
+    */
+  private[wag] def verifySignature(assertion: Assertion): IO[WagError, SignatureVerifiedWag] =
     for {
       unverified <- ZIO.fromEither(checks.beforeSignature(assertion))
-      reg = unverified.registration
-      _      <- verifySignature(unverified)
+      _          <- checkSignature(unverified)
+    } yield SignatureVerifiedWag(unverified)
+
+  /** The second half of [[authenticate]]: the claims, and single use of the `jti`, which it uses up. */
+  private[wag] def acceptClaims(verified: SignatureVerifiedWag): IO[WagError, ValidatedWag] = {
+    val reg = verified.wag.registration
+    for {
       now    <- Clock.instant
-      claims <- ZIO.fromEither(checks.checkClaims(unverified, now))
+      claims <- ZIO.fromEither(checks.checkClaims(verified.wag, now))
       _      <- ZIO
         .fail(WagError.Replayed)
         .unlessZIO(replay.firstUse(reg.id, claims.jwtId, checks.acceptedUntil(claims), now))
     } yield ValidatedWag(reg, AgentKey(reg.id, claims.subject), claims)
+  }
 
   /** Records the Agent, or refuses it if its registration accepts no more new Agents (section 10).
     *
@@ -53,7 +65,7 @@ final class WagValidator(
   /** Only keys of the matched registration's issuer are used (section 6.1). If no key matches, the WIP may have rotated
     * keys: refresh once and try again.
     */
-  private def verifySignature(wag: UnverifiedWag): IO[WagError, Unit] =
+  private def checkSignature(wag: UnverifiedWag): IO[WagError, Unit] =
     keys.keysFor(wag.registration).map(checks.checkSignature(wag, _)).flatMap {
       case SignatureCheck.Valid         => ZIO.unit
       case SignatureCheck.Invalid       => ZIO.fail(WagError.BadSignature)

@@ -121,6 +121,12 @@ object AgentLimit extends RefinedSubtype[Int, Positive] {
   given CanEqual[T, T] = CanEqual.derived
 }
 
+/** How many token requests are answered at the same time. */
+type TokenRequestLimit = TokenRequestLimit.T
+object TokenRequestLimit extends RefinedSubtype[Int, Positive] {
+  given CanEqual[T, T] = CanEqual.derived
+}
+
 /** A positive byte count. */
 type ByteLimit = ByteLimit.T
 object ByteLimit extends RefinedSubtype[Int, Positive] {

@@ -23,6 +23,10 @@ import wag.model.*
   * @param retryAfter
   *   the `Retry-After` sent with `temporarily_unavailable` (503) when a WIP's keys cannot be fetched. Keep it at the
   *   `minRefreshInterval` of [[wag.server.registration.WipKeyFetchConfig]]: no new fetch is made before then.
+  * @param maxTokenRequests
+  *   how many token requests, each with a valid signature, one token endpoint answers at the same time. One more gets
+  *   `temporarily_unavailable` (503) at once, and its WAG can be sent again. The default is a starting value, not a
+  *   measured one: set it from a load test, with the size of your connection pool in mind.
   */
 final case class AuthorizationServerConfig(
     issuer: IssuerId,
@@ -35,7 +39,8 @@ final case class AuthorizationServerConfig(
     requireResource: Boolean = false,
     errorUri: Option[HttpsUrl] = None,
     maxAssertionBytes: ByteLimit = ByteLimit(16384),
-    retryAfter: PositiveDuration = PositiveDuration(30, SECONDS)
+    retryAfter: PositiveDuration = PositiveDuration(30, SECONDS),
+    maxTokenRequests: TokenRequestLimit = TokenRequestLimit(256)
 )
 
 object AuthorizationServerConfig {

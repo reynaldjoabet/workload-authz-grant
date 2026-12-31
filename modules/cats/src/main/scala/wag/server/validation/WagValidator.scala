@@ -30,13 +30,26 @@ final class WagValidator[F[_]: Sync](
     *
     * The time is read after the keys are found, which may take a fetch: a WAG that expires meanwhile is refused.
     */
-  def authenticate(assertion: Assertion): F[Either[WagError, ValidatedWag]] = {
-    val validated: Result[ValidatedWag] = for {
+  def authenticate(assertion: Assertion): F[Either[WagError, ValidatedWag]] =
+    EitherT(verifySignature(assertion)).flatMap(verified => EitherT(acceptClaims(verified))).value
+
+  /** The first half of [[authenticate]]. It may wait for a key fetch, and it changes nothing: the same assertion can be
+    * checked again.
+    */
+  private[wag] def verifySignature(assertion: Assertion): F[Either[WagError, SignatureVerifiedWag]] = {
+    val verified: Result[SignatureVerifiedWag] = for {
       unverified <- EitherT.fromEither[F](checks.beforeSignature(assertion))
-      reg = unverified.registration
-      _      <- verifySignature(unverified)
+      _          <- checkSignature(unverified)
+    } yield SignatureVerifiedWag(unverified)
+    verified.value
+  }
+
+  /** The second half of [[authenticate]]: the claims, and single use of the `jti`, which it uses up. */
+  private[wag] def acceptClaims(verified: SignatureVerifiedWag): F[Either[WagError, ValidatedWag]] = {
+    val reg                             = verified.wag.registration
+    val validated: Result[ValidatedWag] = for {
       now    <- EitherT.liftF(Clock[F].realTimeInstant)
-      claims <- EitherT.fromEither[F](checks.checkClaims(unverified, now))
+      claims <- EitherT.fromEither[F](checks.checkClaims(verified.wag, now))
       _      <- EitherT(replay.firstUse(reg.id, claims.jwtId, checks.acceptedUntil(claims), now).map { fresh =>
         Either.cond(fresh, (), WagError.Replayed)
       })
@@ -59,7 +72,7 @@ final class WagValidator[F[_]: Sync](
   /** Only keys of the matched registration's issuer are used (section 6.1). If no key matches, the WIP may have rotated
     * keys: refresh once and try again.
     */
-  private def verifySignature(wag: UnverifiedWag): Result[Unit] =
+  private def checkSignature(wag: UnverifiedWag): Result[Unit] =
     EitherT(keys.keysFor(wag.registration)).leftMap(WagError.KeysUnavailable(_)).flatMap { known =>
       checks.checkSignature(wag, known) match {
         case SignatureCheck.Valid         => EitherT.rightT(())

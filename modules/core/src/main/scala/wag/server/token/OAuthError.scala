@@ -1,6 +1,6 @@
 package wag.server.token
 
-import scala.concurrent.duration.FiniteDuration
+import scala.concurrent.duration.{DurationInt, FiniteDuration}
 
 import wag.Wag
 import wag.model.{HttpsUrl, Scope}
@@ -21,7 +21,8 @@ enum OAuthErrorCode(val value: String) derives CanEqual {
   case UnsupportedGrantType extends OAuthErrorCode("unsupported_grant_type")
   // RFC 8707 section 2
   case InvalidTarget extends OAuthErrorCode("invalid_target")
-  // Defined in RFC 6749 section 4.1.2.1; used here when a WIP's keys cannot be fetched
+  // Defined in RFC 6749 section 4.1.2.1; used here when a WIP's keys cannot be fetched, and when the
+  // server is busy
   case TemporarilyUnavailable extends OAuthErrorCode("temporarily_unavailable")
 }
 
@@ -43,8 +44,17 @@ object OAuthError {
   def invalidRequest(d: String): OAuthError       = OAuthError(OAuthErrorCode.InvalidRequest, d)
   def unsupportedGrantType(d: String): OAuthError = OAuthError(OAuthErrorCode.UnsupportedGrantType, d)
 
+  /** The server answers as many token requests as it may. The assertion was not used up, so it can be sent again. */
+  val serverBusy: OAuthError =
+    OAuthError(
+      OAuthErrorCode.TemporarilyUnavailable,
+      "the server is busy, try again later",
+      status = 503,
+      retryAfter = Some(1.second)
+    )
+
   /** @param retryAfter
-    *   sent as `Retry-After` with `temporarily_unavailable`, the one error a client should retry as it is
+    *   sent as `Retry-After` with `temporarily_unavailable`, the one error code a client should retry as it is
     */
   def fromWagError(e: WagError, errorUri: Option[HttpsUrl], retryAfter: Option[FiniteDuration] = None): OAuthError = {
     import WagError.*
