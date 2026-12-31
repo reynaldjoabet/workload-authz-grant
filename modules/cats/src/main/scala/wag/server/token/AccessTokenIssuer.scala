@@ -6,11 +6,11 @@ import com.nimbusds.jose.jwk.{ECKey, JWKSet}
 
 import wag.server.AuthorizationServerConfig
 import wag.server.policy.GrantedAccess
-import wag.server.validation.ValidatedWag
+import wag.server.validation.{ValidatedWag, WagError}
 
 /** Mints the access token. Its format is the AS's business; the draft does not define it. */
 trait AccessTokenIssuer[F[_]] {
-  def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedAccessToken]
+  def issue(wag: ValidatedWag, access: GrantedAccess): F[Either[WagError, IssuedAccessToken]]
 }
 
 /** Signed JWT access tokens.
@@ -27,6 +27,6 @@ final class JwtAccessTokenIssuer[F[_]: Sync](config: AuthorizationServerConfig, 
   /** For resource servers that verify the tokens. */
   def publicJwks: JWKSet = signer.publicJwks
 
-  def issue(wag: ValidatedWag, access: GrantedAccess): F[IssuedAccessToken] =
+  def issue(wag: ValidatedWag, access: GrantedAccess): F[Either[WagError, IssuedAccessToken]] =
     Clock[F].realTimeInstant.flatMap(now => Sync[F].delay(signer.sign(wag, access, now)))
 }

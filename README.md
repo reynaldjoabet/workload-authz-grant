@@ -434,6 +434,9 @@ The draft leaves these to the implementation. Each one is configurable or replac
 - **Access token format:** a signed JWT whose `sub` is `<registration>/<agent sub>` (a registration id
   can't contain `/`, so this is never ambiguous), with the
   `wip_iss` and `agent_sub` claims. Supply your own `AccessTokenIssuer` to change this.
+  Its `issue` method returns `F[Either[WagError, IssuedAccessToken]]` in Cats Effect and
+  `IO[WagError, IssuedAccessToken]` in ZIO. The built-in issuer returns `WagError.Expired`
+  when the WAG or configured lifetime leaves no valid JWT interval, even within clock skew.
 - **State:** `TokenEndpoint.inMemory` keeps replay and agent records in memory, so they are per
   process and lost on restart. A deployment with more than one node needs a shared `ReplayGuard`
   and `AgentDirectory`, or a WAG could be used once on each node: the ones for PostgreSQL

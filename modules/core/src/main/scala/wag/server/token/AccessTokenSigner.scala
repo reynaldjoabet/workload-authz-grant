@@ -11,7 +11,7 @@ import java.util.{Date, UUID}
 import wag.model.Scope
 import wag.server.AuthorizationServerConfig
 import wag.server.policy.GrantedAccess
-import wag.server.validation.ValidatedWag
+import wag.server.validation.{ValidatedWag, WagError}
 
 /** Builds and signs JWT access tokens, for the `JwtAccessTokenIssuer` of each effect library.
   *
@@ -34,15 +34,16 @@ private[wag] final class AccessTokenSigner(config: AuthorizationServerConfig, si
 
   /** Not pure: it draws a random `jti` and signature nonce, so call it inside an effect.
     *
-    * JWT times are whole seconds, so `exp` is computed in whole seconds too: a token always ends at least one second
-    * after its `iat`, and never after its WAG unless the WAG has less than a second left.
+    * JWT times are whole seconds, so `exp` is computed in whole seconds too: refuse issuance if the cap leaves no valid
+    * interval.
     */
-  def sign(wag: ValidatedWag, access: GrantedAccess, now: Instant): IssuedAccessToken = {
+  def sign(wag: ValidatedWag, access: GrantedAccess, now: Instant): Either[WagError, IssuedAccessToken] = {
     val byTtl  = now.plusMillis(config.accessTokenTtl.toMillis)
     val capped = if (wag.claims.expiresAt.isBefore(byTtl)) wag.claims.expiresAt else byTtl
     val iat    = now.getEpochSecond
-    val exp    = math.max(iat + 1, capped.getEpochSecond)
-    val base   = JWTClaimsSet
+    val exp    = capped.getEpochSecond
+    if (exp <= iat) return Left(WagError.Expired)
+    val base = JWTClaimsSet
       .Builder()
       .issuer(config.issuer)
       .subject(wag.agent.toString)
@@ -56,12 +57,12 @@ private[wag] final class AccessTokenSigner(config: AuthorizationServerConfig, si
     val claims  = access.resource.fold(builder)(r => builder.audience(r)).build()
     val jwt     = SignedJWT(header, claims)
     jwt.sign(signer)
-    IssuedAccessToken(AccessToken(jwt.serialize()), secondsLeft(now, exp), access.scope)
+    Right(IssuedAccessToken(AccessToken(jwt.serialize()), secondsLeft(now, exp), access.scope))
   }
 
   /** Whole seconds from `now` to `exp`, rounded down so the client never uses the token after it ends. */
   private def secondsLeft(now: Instant, exp: Long): Long =
-    math.max(1L, (exp * 1000 - now.toEpochMilli) / 1000)
+    java.time.Duration.between(now, Instant.ofEpochSecond(exp)).getSeconds
 }
 
 private[wag] object AccessTokenSigner {

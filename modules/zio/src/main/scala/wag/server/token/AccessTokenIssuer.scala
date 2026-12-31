@@ -1,15 +1,15 @@
 package wag.server.token
 
 import com.nimbusds.jose.jwk.{ECKey, JWKSet}
-import zio.{Clock, UIO, URLayer, ZIO, ZLayer}
+import zio.{Clock, IO, URLayer, ZIO, ZLayer}
 
 import wag.server.AuthorizationServerConfig
 import wag.server.policy.GrantedAccess
-import wag.server.validation.ValidatedWag
+import wag.server.validation.{ValidatedWag, WagError}
 
 /** Mints the access token. Its format is the AS's business; the draft does not define it. */
 trait AccessTokenIssuer {
-  def issue(wag: ValidatedWag, access: GrantedAccess): UIO[IssuedAccessToken]
+  def issue(wag: ValidatedWag, access: GrantedAccess): IO[WagError, IssuedAccessToken]
 }
 
 /** Signed JWT access tokens.
@@ -25,8 +25,8 @@ final class JwtAccessTokenIssuer(config: AuthorizationServerConfig, signingKey: 
   /** For resource servers that verify the tokens. */
   def publicJwks: JWKSet = signer.publicJwks
 
-  def issue(wag: ValidatedWag, access: GrantedAccess): UIO[IssuedAccessToken] =
-    Clock.instant.flatMap(now => ZIO.succeed(signer.sign(wag, access, now)))
+  def issue(wag: ValidatedWag, access: GrantedAccess): IO[WagError, IssuedAccessToken] =
+    Clock.instant.flatMap(now => ZIO.fromEither(signer.sign(wag, access, now)))
 }
 
 object JwtAccessTokenIssuer {

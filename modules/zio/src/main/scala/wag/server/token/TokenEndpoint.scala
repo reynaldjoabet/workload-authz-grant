@@ -35,7 +35,7 @@ final class TokenEndpoint(
         .mapError(OAuthError.fromPolicyDenial(_, wag.agent, config.errorUri))
       // Only an Agent that policy grants something is recorded, and counts towards maxAgents.
       _      <- validator.admit(wag).mapError(fromWagError)
-      issued <- tokens.issue(wag, access)
+      issued <- tokens.issue(wag, access).mapError(fromWagError)
     } yield TokenResponse.from(issued)
   }
 }

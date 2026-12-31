@@ -38,7 +38,7 @@ final class TokenEndpoint[F[_]: Sync](
         .leftMap(OAuthError.fromPolicyDenial(_, wag.agent, config.errorUri))
       // Only an Agent that policy grants something is recorded, and counts towards maxAgents.
       _      <- EitherT(validator.admit(wag)).leftMap(fromWagError)
-      issued <- EitherT.liftF(tokens.issue(wag, access))
+      issued <- EitherT(tokens.issue(wag, access)).leftMap(fromWagError)
     } yield TokenResponse.from(issued)
     flow.value
   }

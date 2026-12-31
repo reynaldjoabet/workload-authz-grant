@@ -153,6 +153,8 @@ private[wag] final class WagChecks(config: AuthorizationServerConfig, registrati
   private def checkIdentifier(name: String, value: String): Either[WagError, Unit] =
     if (value.length > WagChecks.MaxIdentifierLength)
       Left(WagError.InvalidClaims(s"$name is longer than ${WagChecks.MaxIdentifierLength} characters"))
+    else if (value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > WagChecks.MaxIdentifierBytes)
+      Left(WagError.InvalidClaims(s"$name exceeds ${WagChecks.MaxIdentifierBytes} UTF-8 bytes"))
     else if (value.exists(c => Character.isISOControl(c)))
       Left(WagError.InvalidClaims(s"$name contains control characters"))
     else Right(())
@@ -198,10 +200,9 @@ private[wag] final class WagChecks(config: AuthorizationServerConfig, registrati
 
 private[wag] object WagChecks {
 
-  /** Longest `sub` or `jti` accepted. Well under PostgreSQL's limit on a B-tree index entry (about 2700 bytes), even
-    * when every character takes 2 bytes in UTF-8.
-    */
+  /** Leave room for the registration in composite PostgreSQL indexes even for multibyte identifiers. */
   val MaxIdentifierLength: Int = 1024
+  val MaxIdentifierBytes: Int  = 2048
 
   /** Most keys one assertion's signature is checked against. */
   val MaxCandidateKeys: Int = 8

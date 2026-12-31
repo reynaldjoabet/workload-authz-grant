@@ -126,13 +126,13 @@ object TokenEndpointSpec extends ZIOSpecDefault {
         tooLong <- handle(form(lasting(301))).either
       } yield assertTrue(allowed.scope == both) && failsWith(tooLong, "invalid_grant", "lifetime")
     }.provide(endpoint()),
-    test("a WAG can be used only once, also after its exp but within the clock skew") {
+    test("an expired WAG within clock skew is recorded but cannot mint a token") {
       val now  = Instant.now()
       val late = craft(claimSet = claims(now.minusSeconds(100)).expirationTime(Date.from(now.minusSeconds(5))).build())
       for {
-        first  <- handle(form(late))
+        first  <- handle(form(late)).either
         second <- handle(form(late)).either
-      } yield assertTrue(first.scope == both) && failsWith(second, "invalid_grant", "jti was already used")
+      } yield failsWith(first, "invalid_grant", "expired") && failsWith(second, "invalid_grant", "jti was already used")
     }.provide(endpoint()),
     test("a WAG with an empty scope claim is refused, not given every scope") {
       for {

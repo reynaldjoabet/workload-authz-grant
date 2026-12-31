@@ -88,7 +88,8 @@ private final class HttpWipKeyResolver(
       }
 
     def fetchedWith(fetch: IO[String, VerificationKeys]): IO[String, VerificationKeys] =
-      cachedOr(lockFor(reg.id).flatMap(_.withPermit(cachedOr(fetchAndRecord(reg, fetch)))))
+      // The worker holds the permit until it records the result, even if the caller stops waiting.
+      cachedOr(lockFor(reg.id).flatMap(_.withPermit(cachedOr(fetchAndRecord(reg, fetch))).forkDaemon.flatMap(_.join)))
 
     val keys = reg.keySource match {
       case KeySource.Jwks(set)      => ZIO.succeed(set)
@@ -110,7 +111,7 @@ private final class HttpWipKeyResolver(
       reg: WipRegistration,
       fetch: IO[String, VerificationKeys]
   ): IO[String, VerificationKeys] =
-    (for {
+    for {
       result <- fetch.either
       now    <- Clock.instant
       done   <- cache.modify { known =>
@@ -119,7 +120,7 @@ private final class HttpWipKeyResolver(
       }
       _    <- ZIO.foreachDiscard(done.log)(write)
       keys <- ZIO.fromEither(done.answer)
-    } yield keys).forkDaemon.flatMap(_.join)
+    } yield keys
 
   private def write(line: KeyFetchLog): UIO[Unit] =
     ZIO.logAnnotate(line.context.map(LogAnnotation(_, _)).toSet) {

@@ -318,7 +318,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
       .map(r => expectToken(r))
   }
 
-  test("a WAG accepted after its exp, within the clock skew, can still be used only once") {
+  test("an expired WAG within clock skew is recorded but cannot mint a token") {
     val now  = Instant.now()
     val late = craft(claimSet = claims(now.minusSeconds(100)).expirationTime(Date.from(now.minusSeconds(5))).build())
     for {
@@ -326,7 +326,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
       first  <- ep.handle(form(late))
       second <- ep.handle(form(late))
     } yield {
-      expectToken(first)
+      assert(errorOf(first, "invalid_grant").description.contains("expired"))
       assert(errorOf(second, "invalid_grant").description.contains("already used"))
     }
   }
@@ -375,6 +375,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
       ep      <- endpoint()
       crit    <- ep.handle(form(craft(header = _.criticalParams(Set("exp").asJava))))
       longSub <- ep.handle(form(craft(claimSet = claims(now).subject("a" * 1025).build())))
+      wideJti <- ep.handle(form(craft(claimSet = claims(now).jwtID("界" * 683).build())))
       nulJti  <- ep.handle(form(craft(claimSet = claims(now).jwtID("id\u00001").build())))
       badNbf  <- ep.handle(
         form(
@@ -389,6 +390,7 @@ class TokenEndpointSuite extends CatsEffectSuite {
     } yield {
       expectError(crit, "invalid_grant")
       expectError(longSub, "invalid_grant")
+      assert(errorOf(wideJti, "invalid_grant").description.contains("UTF-8"))
       expectError(nulJti, "invalid_grant")
       expectError(badNbf, "invalid_grant")
     }

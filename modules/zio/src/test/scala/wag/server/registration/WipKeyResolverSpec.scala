@@ -159,6 +159,18 @@ object WipKeyResolverSpec extends ZIOSpecDefault {
         result <- fiber.join
       } yield assertTrue(reasonOf(result).contains("timed out"))
     }.provide(env()),
+    test("interrupting the first caller keeps the fetch shared until it completes") {
+      for {
+        server <- platform(delay = 2.seconds)
+        first  <- keysOf(byUrl).fork
+        _      <- TestClock.adjust(1.second)
+        _      <- first.interrupt
+        second <- keysOf(byUrl).fork
+        _      <- TestClock.adjust(3.seconds)
+        result <- second.join
+        count  <- server.requests
+      } yield assertTrue(result.isRight, count == 1)
+    }.provide(env()),
     test("the timeout does not wait for the client to clean up") {
       for {
         cleaned <- Promise.make[Nothing, Unit]
