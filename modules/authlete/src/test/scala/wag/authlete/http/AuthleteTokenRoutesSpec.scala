@@ -55,6 +55,20 @@ object AuthleteTokenRoutesSpec extends ZIOSpecDefault {
         )
       }
     },
+    test("duplicate or combined credential headers never reach Authlete") {
+      val names = List("Authorization", "DPoP", "OAuth-Client-Attestation", "OAuth-Client-Attestation-PoP")
+      for {
+        responses <- ZIO.foreach(
+          names.flatMap(name =>
+            List(
+              Headers(name -> "one", name.toLowerCase(java.util.Locale.ROOT) -> "two"),
+              Headers(name -> "one, two")
+            )
+          )
+        )(headers => run(post("a=b").addHeaders(headers)))
+        requests <- sent
+      } yield assertTrue(responses.forall(_.status.code == 400), requests.isEmpty)
+    },
     test("a certificate in a header is not believed") {
       (run(post("a=b").addHeader("X-Ssl-Cert", "forged").addHeader("Client-Cert", "forged")) *> sent)
         .map(requests => assertTrue(requests.map(r => Option(r.getClientCertificate)) == List(None)))

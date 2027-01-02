@@ -204,6 +204,21 @@ Server
   )
 ```
 
+Share one handler per server instance. `TokenRequestHandler.layer` allows 256 concurrent
+requests by default. Replace it with `TokenRequestHandler.limited(wag.model.TokenRequestLimit(32))`
+to set a different limit. Direct callers now allocate the handler once with
+`TokenRequestHandler.make(client, spi)` in ZIO instead of calling the constructor.
+
+Authlete verifies the assertion remotely, so even an invalid grant can occupy a slot.
+The limit covers SPI hooks and all Authlete calls for one request. Excess requests get
+503 with `temporarily_unavailable` and `Retry-After: 1` without queuing. Size the limit
+against the HTTP connection pool and the upstream budget across replicas. Rate-limit
+at the proxy too, since the handler limit starts after the route reads the form.
+
+The route rejects repeated or comma-joined Authorization, DPoP and client attestation
+headers with 400. Configure proxies to reject duplicates before any header rewriting
+that would discard one of the values.
+
 Turn WAG on for the service, once:
 
 ```scala

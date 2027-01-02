@@ -37,7 +37,8 @@ object TokenRequestHandlerSpec extends ZIOSpecDefault {
   )(answers: (AuthleteApi, String)*): Task[Outcome] =
     (for {
       client   <- ZIO.service[StubAuthleteClient]
-      response <- TokenRequestHandler(client, spi).handle(params, options)
+      handler  <- TokenRequestHandler.make(client, spi)
+      response <- handler.handle(params, options)
       body     <- response.body.asString
     } yield Outcome(response.status.code, body, response.headers, client)).provide(StubAuthleteClient.layer(answers*))
 
@@ -190,6 +191,33 @@ object TokenRequestHandlerSpec extends ZIOSpecDefault {
   )
 
   private val failures = suite("failures")(
+    test("overload skips Authlete and interruption restores capacity") {
+      (for {
+        client  <- ZIO.service[StubAuthleteClient]
+        entered <- zio.Promise.make[Nothing, Unit]
+        resume  <- zio.Promise.make[Nothing, Unit]
+        spi = new TokenRequestHandlerSpi {
+          override def properties: UIO[List[Property]] = entered.succeed(()) *> resume.await.as(Nil)
+        }
+        handler <- TokenRequestHandler.make(client, spi, wag.model.TokenRequestLimit(1))
+        request = handler.handle(TokenRequestParams(form))
+        first    <- request.fork
+        _        <- entered.await
+        busy     <- request
+        body     <- busy.body.asString
+        before   <- client.requests
+        _        <- first.interrupt
+        _        <- resume.succeed(())
+        accepted <- request
+      } yield assertTrue(
+        busy.status.code == 503,
+        busy.headers.get("Retry-After").contains("1"),
+        body.contains("temporarily_unavailable"),
+        before.isEmpty,
+        accepted.status.code == 200
+      ))
+        .provide(StubAuthleteClient.layer(AuthleteApi.Token -> StubAuthleteClient.WagAccepted))
+    },
     test("a failed call is a fixed 500, with the reason only in the log") {
       for {
         r    <- run(nothing)()

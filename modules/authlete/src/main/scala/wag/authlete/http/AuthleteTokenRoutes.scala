@@ -10,6 +10,7 @@ import zio.http.{Method, Request, Response, Routes, handler}
 import wag.authlete.token.{TokenRequestHandler, TokenRequestParams}
 import wag.model.ByteLimit
 import wag.server.http.AuthorizationServerRoutes
+import wag.server.token.OAuthError
 
 /** `POST /token`: the token endpoint of an authorization server that runs on Authlete.
   *
@@ -26,14 +27,26 @@ object AuthleteTokenRoutes {
   def apply(maxBodyBytes: ByteLimit = ByteLimit(64 * 1024)): Routes[TokenRequestHandler, Nothing] =
     Routes(
       Method.POST / "token" -> handler { (request: Request) =>
-        AuthorizationServerRoutes
-          .readForm(request, maxBodyBytes)
+        val formBody =
+          if (ambiguousHeaders(request))
+            ZIO.fail(OAuthError.invalidRequest("ambiguous token request headers"))
+          else AuthorizationServerRoutes.readForm(request, maxBodyBytes)
+        formBody
           .foldZIO(
             error => ZIO.succeed(AuthorizationServerRoutes.error(error)),
             form => ZIO.serviceWithZIO[TokenRequestHandler](_.handle(paramsOf(request, form)))
           ): ZIO[TokenRequestHandler, Nothing, Response]
       }
     )
+
+  // These fields map to single values. Reject duplicates even if a proxy joined them with commas.
+  private val credentials = List("Authorization", "DPoP", "OAuth-Client-Attestation", "OAuth-Client-Attestation-PoP")
+
+  private def ambiguousHeaders(request: Request): Boolean =
+    credentials.exists { name =>
+      val values = request.headers.iterator.filter(_.headerName.equalsIgnoreCase(name))
+      values.hasNext && (values.next().renderedValue.contains(",") || values.hasNext)
+    }
 
   private def paramsOf(request: Request, form: Map[String, List[String]]): TokenRequestParams =
     TokenRequestParams(

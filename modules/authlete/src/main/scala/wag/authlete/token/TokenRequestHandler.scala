@@ -4,11 +4,13 @@ import com.authlete.common.dto.TokenFailRequest.Reason
 import com.authlete.common.dto.{ApiResponse, TokenRequest, TokenResponse}
 import com.authlete.common.dto.{TokenFailRequest, TokenFailResponse, TokenIssueRequest, TokenIssueResponse}
 import zio.http.{Body, Header, Headers, Response, Status}
-import zio.{IO, UIO, URLayer, ZIO, ZLayer}
+import zio.{IO, Semaphore, UIO, URLayer, ZIO, ZLayer}
 
 import wag.authlete.model.WagTokenResponse
 import wag.authlete.{AuthleteApi, AuthleteClient, AuthleteError}
-import wag.server.http.{LogContext, TokenEndpointHeaders}
+import wag.model.TokenRequestLimit
+import wag.server.token.OAuthError
+import wag.server.http.{AuthorizationServerRoutes, LogContext, TokenEndpointHeaders}
 
 /** Handler for token requests to a token endpoint of OAuth 2.0 (RFC 6749 section 3.2).
   *
@@ -16,7 +18,7 @@ import wag.server.http.{LogContext, TokenEndpointHeaders}
   * to the `action` parameter in the response. Use what it returns as the response from the endpoint to the client
   * application.
   */
-final class TokenRequestHandler(client: AuthleteClient, spi: TokenRequestHandlerSpi) {
+final class TokenRequestHandler private (client: AuthleteClient, spi: TokenRequestHandlerSpi, places: Semaphore) {
   import TokenRequestHandler.{*, given}
 
   /** Handle a token request.
@@ -32,7 +34,9 @@ final class TokenRequestHandler(client: AuthleteClient, spi: TokenRequestHandler
     *   A response that should be returned from the endpoint to the client application.
     */
   def handle(params: TokenRequestParams, options: TokenRequestOptions = TokenRequestOptions()): UIO[Response] =
-    process(params, options)
+    places
+      .tryWithPermit(ZIO.suspendSucceed(process(params, options)))
+      .map(_.getOrElse(Busy))
       .catchAll { e =>
         (ZIO.logError("Token request failed: no usable answer from Authlete") @@
           LogContext.kv("api" -> e.api.path, "reason" -> e.reason)).as(ServerError)
@@ -189,7 +193,26 @@ object TokenRequestHandler {
   private given issueAction: CanEqual[TokenIssueResponse.Action, TokenIssueResponse.Action] = CanEqual.derived
   private given failAction: CanEqual[TokenFailResponse.Action, TokenFailResponse.Action]    = CanEqual.derived
 
-  val layer: URLayer[AuthleteClient & TokenRequestHandlerSpi, TokenRequestHandler] = ZLayer.derive[TokenRequestHandler]
+  private val Busy = AuthorizationServerRoutes.error(OAuthError.serverBusy)
+
+  /** Share one handler across requests. Authlete validates the grant, so admission precedes the first API call. */
+  def make(
+      client: AuthleteClient,
+      spi: TokenRequestHandlerSpi,
+      maxTokenRequests: TokenRequestLimit = TokenRequestLimit(256)
+  ): UIO[TokenRequestHandler] =
+    Semaphore.make(maxTokenRequests.toLong).map(new TokenRequestHandler(client, spi, _))
+
+  def limited(
+      maxTokenRequests: TokenRequestLimit
+  ): URLayer[AuthleteClient & TokenRequestHandlerSpi, TokenRequestHandler] =
+    ZLayer.fromZIO(for {
+      client  <- ZIO.service[AuthleteClient]
+      spi     <- ZIO.service[TokenRequestHandlerSpi]
+      handler <- make(client, spi, maxTokenRequests)
+    } yield handler)
+
+  val layer: URLayer[AuthleteClient & TokenRequestHandlerSpi, TokenRequestHandler] = limited(TokenRequestLimit(256))
 
   /** The value for `WWW-Authenticate` header on 401 Unauthorized. */
   private val Challenge = Headers("WWW-Authenticate", "Basic realm=\"token\"")
