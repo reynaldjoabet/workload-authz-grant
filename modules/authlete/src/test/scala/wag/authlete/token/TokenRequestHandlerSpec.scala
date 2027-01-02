@@ -206,10 +206,11 @@ object TokenRequestHandlerSpec extends ZIOSpecDefault {
         busy     <- request
         body     <- busy.body.asString
         before   <- client.requests
-        _        <- first.interrupt
+        exit     <- first.interrupt
         _        <- resume.succeed(())
         accepted <- request
       } yield assertTrue(
+        exit.causeOption.exists(_.isInterruptedOnly),
         busy.status.code == 503,
         busy.headers.get("Retry-After").contains("1"),
         body.contains("temporarily_unavailable"),
@@ -235,6 +236,20 @@ object TokenRequestHandlerSpec extends ZIOSpecDefault {
           run(nothing)(AuthleteApi.Token -> a)
         )
         .map(rs => assertTrue(rs.map(_.status) == List(500, 500), rs.forall(_.body.contains("server_error"))))
+    },
+    test("an Authlete failure cannot hide a defect in a finalizer") {
+      val failing = new TokenRequestHandlerSpi {
+        override def jwtBearer(r: TokenResponse, h: Headers): IO[AuthleteError, Option[Response]] =
+          ZIO.fail(AuthleteError.UnknownAction(AuthleteApi.Token)).ensuring(ZIO.dieMessage("cleanup failed"))
+      }
+      for {
+        result <- run(failing)(action("JWT_BEARER"))
+        logs   <- ZTestLogger.logOutput
+      } yield assertTrue(
+        result.status == 500,
+        !result.body.contains("cleanup failed"),
+        logs.count(_.cause.isDie) == 1
+      )
     },
     test("a crash in the application's code is a fixed 500") {
       val crashing = new TokenRequestHandlerSpi {

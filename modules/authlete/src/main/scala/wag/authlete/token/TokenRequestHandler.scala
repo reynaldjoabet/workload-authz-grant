@@ -37,13 +37,17 @@ final class TokenRequestHandler private (client: AuthleteClient, spi: TokenReque
     places
       .tryWithPermit(ZIO.suspendSucceed(process(params, options)))
       .map(_.getOrElse(Busy))
-      .catchAll { e =>
-        (ZIO.logError("Token request failed: no usable answer from Authlete") @@
-          LogContext.kv("api" -> e.api.path, "reason" -> e.reason)).as(ServerError)
+      .catchAllCause { cause =>
+        // Recovering a typed failure first would discard defects from failing finalizers.
+        if (cause.isDie) ZIO.logErrorCause("Unexpected error in TokenRequestHandler", cause).as(ServerError)
+        else
+          cause.failureOption match {
+            case Some(e) =>
+              (ZIO.logError("Token request failed: no usable answer from Authlete") @@
+                LogContext.kv("api" -> e.api.path, "reason" -> e.reason)).as(ServerError)
+            case None => ZIO.refailCause(cause.stripFailures)
+          }
       }
-      // Unexpected error. The whole cause is logged, with the ZIO trace and anything else that went wrong.
-      .tapDefect(ZIO.logErrorCause("Unexpected error in TokenRequestHandler", _))
-      .catchAllDefect(_ => ZIO.succeed(ServerError))
 
   /** Process the parameters of the token request. */
   private def process(params: TokenRequestParams, options: TokenRequestOptions): IO[AuthleteError, Response] =
@@ -193,26 +197,25 @@ object TokenRequestHandler {
   private given issueAction: CanEqual[TokenIssueResponse.Action, TokenIssueResponse.Action] = CanEqual.derived
   private given failAction: CanEqual[TokenFailResponse.Action, TokenFailResponse.Action]    = CanEqual.derived
 
-  private val Busy = AuthorizationServerRoutes.error(OAuthError.serverBusy)
+  private val DefaultLimit = TokenRequestLimit(256)
+  private val Busy         = AuthorizationServerRoutes.error(OAuthError.serverBusy)
 
   /** Share one handler across requests. Authlete validates the grant, so admission precedes the first API call. */
   def make(
       client: AuthleteClient,
       spi: TokenRequestHandlerSpi,
-      maxTokenRequests: TokenRequestLimit = TokenRequestLimit(256)
+      maxTokenRequests: TokenRequestLimit = DefaultLimit
   ): UIO[TokenRequestHandler] =
     Semaphore.make(maxTokenRequests.toLong).map(new TokenRequestHandler(client, spi, _))
 
   def limited(
       maxTokenRequests: TokenRequestLimit
   ): URLayer[AuthleteClient & TokenRequestHandlerSpi, TokenRequestHandler] =
-    ZLayer.fromZIO(for {
-      client  <- ZIO.service[AuthleteClient]
-      spi     <- ZIO.service[TokenRequestHandlerSpi]
-      handler <- make(client, spi, maxTokenRequests)
-    } yield handler)
+    ZLayer.fromZIO(
+      ZIO.fromFunctionZIO((client: AuthleteClient, spi: TokenRequestHandlerSpi) => make(client, spi, maxTokenRequests))
+    )
 
-  val layer: URLayer[AuthleteClient & TokenRequestHandlerSpi, TokenRequestHandler] = limited(TokenRequestLimit(256))
+  val layer: URLayer[AuthleteClient & TokenRequestHandlerSpi, TokenRequestHandler] = limited(DefaultLimit)
 
   /** The value for `WWW-Authenticate` header on 401 Unauthorized. */
   private val Challenge = Headers("WWW-Authenticate", "Basic realm=\"token\"")
